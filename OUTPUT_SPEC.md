@@ -16,9 +16,9 @@
 ├── video.mp4               # [必需] 连续视频流（H.264 yuv420p, +faststart, 默认 15 FPS）
 ├── frames.jsonl            # [必需] 逐帧单调时间索引（与 video.mp4 第 frame_idx 帧 1:1 对齐）
 ├── events.jsonl            # [必需] 原始键鼠与状态事件流（供行为学习与离线重聚合）
-├── keyframes/              # [必需] 关键交互前后无损 PNG（<seq:06d>_pre.png / _post.png）
+├── keyframes/              # [必需] 关键交互前后关键帧（默认高清 WebP q=90 按帧号去重 `f_<frame_idx:06d>.webp`，兼容 `.png`）
 ├── steps.jsonl             # [衍生] 离线聚合后的高层语义步骤流（cli digest 生成）
-└── timeline.html           # [衍生] 自包含可视化审阅页（点击红圈 + Pre/Post 对照）
+└── timeline.html           # [衍生] 自包含分页可视化审阅页（点击红圈 + Pre/Post 对照 + 步骤跳转）
 ```
 
 ---
@@ -33,7 +33,8 @@
    - `game_xy: [gx, gy]`：按当前 `roi = [rx, ry, rw, rh]` 换算至标准 **`1024×768` 游戏客户区坐标系**（左上角 `(0, 0)`，右下角 `(1023, 767)`），**与 `biz_center` 坐标系 100% 一致**。
    - `in_game: bool`：仅当 `0 <= gx < 1024` 且 `0 <= gy < 768` 时为 `true`；点在无影桌面或游戏边框外时为 `false`（坐标仍保留）。
 3. **图像与路径规范**：
-   - `keyframes/` 内所有相对路径均使用 POSIX 正斜杠（如 `keyframes/000012_pre.png`），严禁绝对路径或 `..` 穿越。
+   - `keyframes/` 内所有相对路径均使用 POSIX 正斜杠（默认按帧号去重命名 `keyframes/f_<frame_idx:06d>.webp`，也兼容历史 `keyframes/<seq:06d>_pre.png` / `_post.png`），严禁绝对路径或 `..` 穿越。
+   - 默认采用 `keyframe_format = "webp"`、`keyframe_quality = 90`（单小时会话关键帧约 `350~500 MB`），需无损图时可通过 `--keyframe-format png` 切换。
    - `video.mp4` 在 `crop_mode == "game"` 时固定为 `1024×768` 纯净游戏画面（`cursor_capture=False`，无本机双光标遮挡）；在 `crop_mode == "wuying"` 且客户区宽高为奇数时，右侧/底部自动补 1px 黑边满足 H.264 偶数尺寸要求（不影响 `wuying_xy` 原点）。
 
 ---
@@ -57,6 +58,8 @@
   "video_size": [1024, 768],
   "fps": 15,
   "video_codec": "h264",
+  "keyframe_format": "webp",
+  "keyframe_quality": 90,
   "post_keyframe_delay_ms": 350,
   "initial_game_roi": [348, 116, 1024, 768],
   "anchor_confidence": 0.9612,
@@ -113,9 +116,9 @@
 
 | `type` | 聚合规则 | 关键字段 |
 | :--- | :--- | :--- |
-| `click` | `mouse_down` + `mouse_up` 位移 `< 12px` | `button`, `game_xy`, `in_game`, `pre_keyframe`, `post_keyframe` |
+| `click` | `mouse_down` + `mouse_up`（位移 `< 28px` 或按住 `< 120ms`） | `button`, `game_xy`, `in_game`, `pre_keyframe`, `post_keyframe` |
 | `double_click` | 两次同键 `click` 间隔 `<= 380ms` 且距离 `<= 10px` | `count=2`, 首击 `pre_keyframe` + 末击 `post_keyframe` |
-| `drag` | `mouse_down` + `mouse_up` 位移 `>= 12px` | `game_xy`（起点）, `end_game_xy`（终点） |
+| `drag` | `mouse_down` + `mouse_up` 位移 `>= 28px` 且按住 `>= 120ms` | `game_xy`（起点）, `end_game_xy`（终点） |
 | `scroll` | 同方向滚轮间隔 `<= 400ms` 合并 | `delta`（累加值）, `count` |
 | `hotkey` | 带修饰键的按键（如 `alt+e`） | `key`, `keys: ["alt", "e"]`, `pre_keyframe`, `post_keyframe` |
 | `key_press` | 单键（如 `tab`、`f9`） | `key`, `keys`, `pre_keyframe`, `post_keyframe` |

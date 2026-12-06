@@ -12,8 +12,11 @@ DEFAULT_POST_KEYFRAME_DELAY_MS = 350
 DEFAULT_MOUSE_MOVE_MIN_INTERVAL_MS = 20
 DEFAULT_MOUSE_MOVE_MIN_DIST_PX = 2
 DEFAULT_RING_BUFFER_FRAMES = 30
+DEFAULT_KEYFRAME_FORMAT: Literal["webp", "png"] = "webp"
+DEFAULT_KEYFRAME_QUALITY = 90
 
 CropMode = Literal["game", "wuying"]
+KeyframeFormat = Literal["webp", "png"]
 EventType = Literal[
     "mouse_move",
     "mouse_down",
@@ -64,6 +67,8 @@ class SessionMeta(BaseModel):
     video_size: List[int] = Field(default_factory=lambda: [1024, 768])
     fps: int = DEFAULT_FPS
     video_codec: str = "h264"
+    keyframe_format: KeyframeFormat = DEFAULT_KEYFRAME_FORMAT
+    keyframe_quality: int = DEFAULT_KEYFRAME_QUALITY
     post_keyframe_delay_ms: int = DEFAULT_POST_KEYFRAME_DELAY_MS
     initial_game_roi: Optional[List[int]] = None
     anchor_confidence: Optional[float] = None

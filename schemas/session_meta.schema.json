@@ -126,6 +126,20 @@
       "title": "Video Codec",
       "type": "string"
     },
+    "keyframe_format": {
+      "default": "webp",
+      "enum": [
+        "webp",
+        "png"
+      ],
+      "title": "Keyframe Format",
+      "type": "string"
+    },
+    "keyframe_quality": {
+      "default": 90,
+      "title": "Keyframe Quality",
+      "type": "integer"
+    },
     "post_keyframe_delay_ms": {
       "default": 350,
       "title": "Post Keyframe Delay Ms",

@@ -65,14 +65,14 @@ D:\project\HAF\learning_center\
 | `video.mp4` | 连续画面（后期行为学习主源） | `PyAV (av)` H.264（CRF 18~20，`yuv420p`，`movflags=+faststart`），默认 `15 FPS`、`1024×768` 纯净游戏画面（`cursor_capture=False`） |
 | `frames.jsonl` | 帧时间索引 | `frame_idx`、`t_ms`（相对起点单调毫秒）、`wall_ts`、`roi`（当前游戏在无影客户区内的 `[x,y,w,h]`） |
 | `events.jsonl` | 原始键鼠与状态事件流 | `seq`、`t_ms`、`frame_idx`、`type`（`mouse_move\|mouse_down\|mouse_up\|mouse_wheel\|key_down\|key_up\|bookmark\|roi_update\|pause\|resume`）、`wuying_xy`、`game_xy`、`in_game`、`button/delta/vk/key/mods`、`pre_keyframe`、`post_keyframe` |
-| `keyframes/` | 关键交互前后无损图（近期拆任务线核心） | 对 `mouse_down/up`、功能键/快捷键、`bookmark` 异步写出 `<seq>_pre.png`（动作发生瞬间帧）与 `<seq>_post.png`（动作后 `350ms` 结果帧） |
-| `steps.jsonl` & `timeline.html` | 离线拆解产物（`digest` 生成） | 聚合后的高层动作（`click` / `double_click` / `drag` / `hotkey` / `scroll` / `bookmark`），带点击点红圈叠加与前后帧对比，便于人和 AI 直接梳理任务线规则 |
+| `keyframes/` | 关键交互前后关键帧（近期拆任务线核心） | 对 `mouse_down/up`、功能键/快捷键、`bookmark` 异步写出高清 WebP（默认 `q=90`，支持 `--keyframe-format png`），按 `frame_idx` 去重复用（`f_<frame_idx:06d>.webp`），同时保留动作瞬间 `pre` 与动作后 `350ms` `post` 帧引用 |
+| `steps.jsonl` & `timeline.html` | 离线拆解产物（`digest` 生成） | 聚合后的高层动作（`click` / `double_click` / `drag` / `hotkey` / `scroll` / `bookmark`），带点击点红圈叠加、前后帧对比与分页/步骤跳转，便于人和 AI 直接梳理任务线规则 |
 
 ### 3.3 坐标映射与采集性能预算
 
 - **坐标系**：所有事件在宿主机 `SetThreadDpiAwarenessContext(-4)` 物理像素下通过 `ScreenToClient(hwnd)` 转为无影客户区坐标 `wuying_xy`，再按当前 `game_roi = [rx, ry, rw, rh]` 换算为 `1024×768` 游戏客户区坐标 `game_xy`（与 `biz_center` 坐标系 100% 一致）。
 - **事件采样预算**：离散点击/按键/滚轮 **100% 保真记录**；`mouse_move` 按最小间隔 `20ms`（上限 50Hz）且位移 `>= 2px` 节流，按下/抬起前后的端点坐标不节流。
-- **性能与内存预算**：环形无损帧缓冲最多保留 `30` 帧（约 2 秒 @ 15 FPS，约 70 MB），编码与 PNG 落盘全部在独立后台写线程执行；队列满时仅丢弃非关键 `mouse_move` 并记录 `dropped_moves` 计数，绝不阻塞 Hook 或采集线程。
+- **性能与内存预算**：环形无损帧缓冲最多保留 `30` 帧（约 2 秒 @ 15 FPS，约 70 MB），编码与关键帧落盘全部在独立后台写线程执行；锚点周期复核优先在上次锚点 `±48px` 局部小窗内完成（`< 2ms`），仅局部失锚时才回退全图重搜，保证 `15 FPS` 采样间隔稳定；队列满时仅丢弃非关键 `mouse_move` 并记录 `dropped_moves` 计数，绝不阻塞 Hook 或采集线程。
 
 ## 4. 安全与并发不变量
 
