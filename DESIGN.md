@@ -102,6 +102,6 @@ D:\project\HAF\learning_center\
   - [x] Phase 1（核心录制闭环）：[schema.py](schema.py)、[wuying_capture.py](recorder/wuying_capture.py)、[host_input_hook.py](recorder/host_input_hook.py)、[session_writer.py](recorder/session_writer.py)、[cli.py](recorder/cli.py) + 离线测试（`test_coordinates_and_filter.py`、`test_session_writer.py`）
   - [x] Phase 2（任务线拆解工具）：[action_aggregator.py](postprocess/action_aggregator.py)、[timeline_report.py](postprocess/timeline_report.py)（`steps.jsonl` + 带点击标注的离线 `timeline.html`）+ 离线测试（`test_action_aggregator.py`、`test_timeline_report.py`）
   - [x] 输出标准与 AGY 四层治理落地：[OUTPUT_SPEC.md](OUTPUT_SPEC.md)、[loader.py](loader.py)、[schemas/](schemas/)、[AGENTS.md](AGENTS.md)、`.agents/skills/learning-center/SKILL.md`、`governance_registry.json` 与 `guard.py` 门禁接入 + 离线测试（`test_output_spec_and_loader.py`、`tests/test_agy_governance.py`）
+  - [x] 实机 1 小时新号任务线首录验收 + 性能/体验优化：局部小窗锚点快检（稳态 15 FPS）、默认高清 WebP `q=90` + 按帧号去重、拖拽阈值调优（`>=28px` 且 `>=120ms`）、`timeline.html` 分页与步骤跳转、离线关键帧补齐与迁移（[keyframe_backfill.py](postprocess/keyframe_backfill.py)）
 - **待确认 / 待实施（Planned — 未落地前禁止当作现存接口调用）**：
-  - [ ] 实机交互桌面无影窗口实测验收（需用户在宿主机桌面终端运行 `list-windows` 与 `record` 核对首条真实会话）
   - [ ] Phase 3（后期行为学习导出，按需推进）：基于已录 session 导出 `(obs_frames, action_chunk)` 标准训练数据集，支持切分训练/验证集与过滤空闲段
