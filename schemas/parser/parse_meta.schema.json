@@ -1,0 +1,129 @@
+{
+  "$defs": {
+    "ParseStats": {
+      "properties": {
+        "total_steps": {
+          "default": 0,
+          "title": "Total Steps",
+          "type": "integer"
+        },
+        "effective_steps": {
+          "default": 0,
+          "title": "Effective Steps",
+          "type": "integer"
+        },
+        "noise_steps": {
+          "default": 0,
+          "title": "Noise Steps",
+          "type": "integer"
+        },
+        "frame_states_count": {
+          "default": 0,
+          "title": "Frame States Count",
+          "type": "integer"
+        },
+        "keyframe_states_count": {
+          "default": 0,
+          "title": "Keyframe States Count",
+          "type": "integer"
+        },
+        "gap_probe_states_count": {
+          "default": 0,
+          "title": "Gap Probe States Count",
+          "type": "integer"
+        },
+        "verify_probe_states_count": {
+          "default": 0,
+          "title": "Verify Probe States Count",
+          "type": "integer"
+        },
+        "episodes_count": {
+          "default": 0,
+          "title": "Episodes Count",
+          "type": "integer"
+        },
+        "chapters_count": {
+          "default": 0,
+          "title": "Chapters Count",
+          "type": "integer"
+        },
+        "review_queue_count": {
+          "default": 0,
+          "title": "Review Queue Count",
+          "type": "integer"
+        },
+        "ocr_calls": {
+          "default": 0,
+          "title": "Ocr Calls",
+          "type": "integer"
+        },
+        "cache_hits": {
+          "default": 0,
+          "title": "Cache Hits",
+          "type": "integer"
+        },
+        "elapsed_ms": {
+          "default": 0,
+          "title": "Elapsed Ms",
+          "type": "integer"
+        }
+      },
+      "title": "ParseStats",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "parser_schema_version": {
+      "default": 1,
+      "title": "Parser Schema Version",
+      "type": "integer"
+    },
+    "session_id": {
+      "title": "Session Id",
+      "type": "string"
+    },
+    "task_tag": {
+      "title": "Task Tag",
+      "type": "string"
+    },
+    "parsed_at_iso": {
+      "title": "Parsed At Iso",
+      "type": "string"
+    },
+    "reuse_cache": {
+      "default": true,
+      "title": "Reuse Cache",
+      "type": "boolean"
+    },
+    "probe_gaps": {
+      "default": true,
+      "title": "Probe Gaps",
+      "type": "boolean"
+    },
+    "gap_sec": {
+      "default": 5.0,
+      "title": "Gap Sec",
+      "type": "number"
+    },
+    "gap_step_sec": {
+      "default": 4.0,
+      "title": "Gap Step Sec",
+      "type": "number"
+    },
+    "with_vlm": {
+      "default": false,
+      "title": "With Vlm",
+      "type": "boolean"
+    },
+    "stats": {
+      "$ref": "#/$defs/ParseStats"
+    }
+  },
+  "required": [
+    "session_id",
+    "task_tag",
+    "parsed_at_iso"
+  ],
+  "title": "ParseMeta",
+  "type": "object"
+}

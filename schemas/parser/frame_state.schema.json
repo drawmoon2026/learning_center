@@ -1,0 +1,329 @@
+{
+  "$defs": {
+    "CharStatsState": {
+      "properties": {
+        "level": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "hp_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hp Pct"
+        },
+        "mp_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mp Pct"
+        }
+      },
+      "title": "CharStatsState",
+      "type": "object"
+    },
+    "DialogOption": {
+      "properties": {
+        "idx": {
+          "title": "Idx",
+          "type": "integer"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        }
+      },
+      "required": [
+        "idx",
+        "text"
+      ],
+      "title": "DialogOption",
+      "type": "object"
+    },
+    "DialogState": {
+      "properties": {
+        "speaker": {
+          "default": "",
+          "title": "Speaker",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/DialogOption"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "title": "DialogState",
+      "type": "object"
+    },
+    "LocationState": {
+      "properties": {
+        "scene": {
+          "title": "Scene",
+          "type": "string"
+        },
+        "raw_scene": {
+          "default": "",
+          "title": "Raw Scene",
+          "type": "string"
+        },
+        "coords": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Coords"
+        },
+        "confidence": {
+          "default": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "scene"
+      ],
+      "title": "LocationState",
+      "type": "object"
+    },
+    "QuestEntry": {
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "badge": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Badge"
+        },
+        "body": {
+          "default": "",
+          "title": "Body",
+          "type": "string"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Links",
+          "type": "array"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "QuestEntry",
+      "type": "object"
+    },
+    "QuestTrackerState": {
+      "properties": {
+        "visible": {
+          "default": false,
+          "title": "Visible",
+          "type": "boolean"
+        },
+        "occluded_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Occluded By"
+        },
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/QuestEntry"
+          },
+          "title": "Entries",
+          "type": "array"
+        }
+      },
+      "title": "QuestTrackerState",
+      "type": "object"
+    }
+  },
+  "description": "L1: Objective single-frame visual/OCR observation keyed by `frame_idx`.",
+  "properties": {
+    "frame_idx": {
+      "title": "Frame Idx",
+      "type": "integer"
+    },
+    "t_ms": {
+      "title": "T Ms",
+      "type": "integer"
+    },
+    "captured_t_ms": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Captured T Ms"
+    },
+    "source": {
+      "default": "keyframe",
+      "enum": [
+        "keyframe",
+        "video_gap_probe",
+        "video_verify"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "location": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LocationState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "ui_mode": {
+      "default": "unknown",
+      "enum": [
+        "world",
+        "dialog",
+        "battle",
+        "minimap",
+        "bag",
+        "char_panel",
+        "shop",
+        "give",
+        "modal",
+        "loading",
+        "unknown"
+      ],
+      "title": "Ui Mode",
+      "type": "string"
+    },
+    "active_panels": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Active Panels",
+      "type": "array"
+    },
+    "quest_tracker": {
+      "$ref": "#/$defs/QuestTrackerState"
+    },
+    "dialog": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DialogState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "char_stats": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CharStatsState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "roi_hashes": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Roi Hashes",
+      "type": "object"
+    }
+  },
+  "required": [
+    "frame_idx",
+    "t_ms"
+  ],
+  "title": "FrameStateRecord",
+  "type": "object"
+}

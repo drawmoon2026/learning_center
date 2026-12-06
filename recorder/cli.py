@@ -251,12 +251,64 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 def cmd_export_schema(args: argparse.Namespace) -> int:
     from learning_center.loader import SCHEMAS_DIR, export_json_schemas
+    from learning_center.parser.schema import export_parser_json_schemas
 
     out_dir = Path(args.out) if args.out else SCHEMAS_DIR
     written = export_json_schemas(out_dir)
+    written.extend(export_parser_json_schemas(out_dir / "parser"))
     for path in written:
         print(f"已导出 JSON Schema: {path}")
     return 0
+
+
+def cmd_parse(args: argparse.Namespace) -> int:
+    from learning_center.parser.pipeline import parse_session
+
+    session_dir = Path(args.session_dir).resolve()
+    if not session_dir.is_dir():
+        print(f"错误: 会话目录不存在: {session_dir}", file=sys.stderr)
+        return 2
+    wf = parse_session(
+        session_dir,
+        reuse_cache=not args.no_cache,
+        probe_gaps=not args.no_probe_gaps,
+        gap_sec=float(args.gap_sec),
+        gap_step_sec=float(args.gap_step_sec),
+        enable_local_ocr=bool(args.local_ocr),
+        with_vlm=bool(args.with_vlm),
+        max_vlm_items=int(args.max_vlm_items),
+        write_html=not args.no_html,
+        workers=int(args.workers),
+    )
+    st = wf.stats
+    print(
+        f"解析完成: {wf.session_id} | 耗时={st.elapsed_ms / 1000:.2f}s | "
+        f"章节={st.chapters_count} | 环节={st.episodes_count} | "
+        f"步骤={st.total_steps}(有效={st.effective_steps},噪音={st.noise_steps}) | "
+        f"帧状态={st.frame_states_count}(补采={st.gap_probe_states_count}) | "
+        f"OCR调用={st.ocr_calls} | 缓存命中={st.cache_hits} | 待复核={st.review_queue_count}"
+    )
+    print(f"  工作流摘要: {session_dir / 'parsed' / 'workflow.md'}")
+    if not args.no_html:
+        print(f"  可视化报告: {session_dir / 'parsed' / 'report.html'}")
+    return 0
+
+
+def cmd_validate_parsed(args: argparse.Namespace) -> int:
+    from learning_center.parser.pipeline import validate_parsed_session
+
+    report = validate_parsed_session(Path(args.session_dir))
+    status = "PASS" if report.ok else "FAIL"
+    print(
+        f"[{status}] {report.parsed_dir} | parser_schema=v{report.parser_schema_version} | "
+        f"frames={report.frame_states_count} | steps={report.enriched_steps_count} | "
+        f"episodes={report.episodes_count} | chapters={report.chapters_count}"
+    )
+    for warn in report.warnings:
+        print(f"  [WARN] {warn}")
+    for err in report.errors:
+        print(f"  [ERR]  {err}", file=sys.stderr)
+    return 0 if report.ok else 1
 
 
 def cmd_backfill_keyframes(args: argparse.Namespace) -> int:
@@ -324,6 +376,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_sch = sub.add_parser("export-schema", help="导出 Pydantic JSON Schema 至 schemas/ 目录")
     p_sch.add_argument("--out", default="", help="输出目录（默认 learning_center/schemas）")
     p_sch.set_defaults(func=cmd_export_schema)
+
+    p_parse = sub.add_parser("parse", help="离线运行四层语义解析流水线并在 <session_dir>/parsed/ 输出结构化报告")
+    p_parse.add_argument("session_dir", help="会话目录路径")
+    p_parse.add_argument("--no-cache", action="store_true", help="忽略已有 parsed/frame_states.jsonl 缓存全量重算")
+    p_parse.add_argument("--no-probe-gaps", action="store_true", help="不对长空档稀疏补抽 video.mp4 帧")
+    p_parse.add_argument("--gap-sec", type=float, default=5.0, help="长空档判定秒数（默认 5.0）")
+    p_parse.add_argument("--gap-step-sec", type=float, default=4.0, help="长空档稀疏抽帧步长秒数（默认 4.0）")
+    p_parse.add_argument("--local-ocr", action="store_true", help="对未命名交互点击开启局部小窗 OCR")
+    p_parse.add_argument("--with-vlm", action="store_true", help="对 review_queue 片段启用可选 VLM 精标")
+    p_parse.add_argument("--max-vlm-items", type=int, default=50, help="单会话 VLM 精标上限（默认 50）")
+    p_parse.add_argument("--no-html", action="store_true", help="跳过生成 parsed/report.html")
+    p_parse.add_argument("--workers", type=int, default=0, help="L1 并行进程数（0=自动，1=单进程）")
+    p_parse.set_defaults(func=cmd_parse)
+
+    p_vp = sub.add_parser("validate-parsed", help="按 PARSER_SPEC 校验 <session_dir>/parsed/ 产物完整性")
+    p_vp.add_argument("session_dir", help="会话目录路径")
+    p_vp.set_defaults(func=cmd_validate_parsed)
 
     p_bf = sub.add_parser("backfill-keyframes", help="从 video.mp4 离线补齐或迁移压缩 pre/post 关键帧并重建时间轴")
     p_bf.add_argument("session_dir", help="会话目录路径")

@@ -1,0 +1,252 @@
+{
+  "$defs": {
+    "ActionEffect": {
+      "properties": {
+        "effective": {
+          "default": false,
+          "title": "Effective",
+          "type": "boolean"
+        },
+        "changes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "scene_changed": {
+          "default": false,
+          "title": "Scene Changed",
+          "type": "boolean"
+        },
+        "quest_changed": {
+          "default": false,
+          "title": "Quest Changed",
+          "type": "boolean"
+        },
+        "ui_changed": {
+          "default": false,
+          "title": "Ui Changed",
+          "type": "boolean"
+        },
+        "moved_dist": {
+          "default": 0.0,
+          "title": "Moved Dist",
+          "type": "number"
+        }
+      },
+      "title": "ActionEffect",
+      "type": "object"
+    },
+    "ActionTarget": {
+      "properties": {
+        "region": {
+          "default": "unknown",
+          "enum": [
+            "quest_tracker",
+            "dialog_option",
+            "dialog_panel",
+            "minimap",
+            "bag_grid",
+            "bag_panel",
+            "char_panel",
+            "battle_menu",
+            "auto_battle_float",
+            "bottom_bar",
+            "playfield",
+            "unknown"
+          ],
+          "title": "Region",
+          "type": "string"
+        },
+        "match_point": {
+          "default": "none",
+          "enum": [
+            "start",
+            "end",
+            "none"
+          ],
+          "title": "Match Point",
+          "type": "string"
+        },
+        "label": {
+          "default": "",
+          "title": "Label",
+          "type": "string"
+        },
+        "local_ocr": {
+          "default": "",
+          "title": "Local Ocr",
+          "type": "string"
+        },
+        "grid_cell": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grid Cell"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "confidence": {
+          "default": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "title": "ActionTarget",
+      "type": "object"
+    }
+  },
+  "description": "L2: 1:1 enriched action record linked to `steps.jsonl` and L1 `frame_states.jsonl`.",
+  "properties": {
+    "step_idx": {
+      "title": "Step Idx",
+      "type": "integer"
+    },
+    "episode_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Episode Id"
+    },
+    "raw_type": {
+      "enum": [
+        "click",
+        "double_click",
+        "drag",
+        "scroll",
+        "hotkey",
+        "key_press",
+        "bookmark",
+        "state"
+      ],
+      "title": "Raw Type",
+      "type": "string"
+    },
+    "t_start_ms": {
+      "title": "T Start Ms",
+      "type": "integer"
+    },
+    "t_end_ms": {
+      "title": "T End Ms",
+      "type": "integer"
+    },
+    "summary": {
+      "default": "",
+      "title": "Summary",
+      "type": "string"
+    },
+    "semantic_action": {
+      "default": "unknown",
+      "enum": [
+        "quest_link_click",
+        "dialog_select",
+        "dialog_advance",
+        "npc_interact",
+        "world_walk",
+        "minimap_click",
+        "bag_item_use",
+        "panel_toggle",
+        "panel_click",
+        "battle_cmd",
+        "hotkey_skill",
+        "bookmark",
+        "state_event",
+        "noise_click",
+        "unknown"
+      ],
+      "title": "Semantic Action",
+      "type": "string"
+    },
+    "pre_frame_idx": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pre Frame Idx"
+    },
+    "post_frame_idx": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Post Frame Idx"
+    },
+    "verify_frame_idx": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Verify Frame Idx"
+    },
+    "target": {
+      "$ref": "#/$defs/ActionTarget"
+    },
+    "effect": {
+      "$ref": "#/$defs/ActionEffect"
+    },
+    "noise_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Noise Reason"
+    }
+  },
+  "required": [
+    "step_idx",
+    "raw_type",
+    "t_start_ms",
+    "t_end_ms"
+  ],
+  "title": "EnrichedStepRecord",
+  "type": "object"
+}

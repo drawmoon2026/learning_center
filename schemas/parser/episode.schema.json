@@ -1,0 +1,189 @@
+{
+  "$defs": {
+    "LocationState": {
+      "properties": {
+        "scene": {
+          "title": "Scene",
+          "type": "string"
+        },
+        "raw_scene": {
+          "default": "",
+          "title": "Raw Scene",
+          "type": "string"
+        },
+        "coords": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Coords"
+        },
+        "confidence": {
+          "default": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "scene"
+      ],
+      "title": "LocationState",
+      "type": "object"
+    }
+  },
+  "description": "L3: Semantic workflow episode folded from steps and/or passive gaps.",
+  "properties": {
+    "episode_id": {
+      "title": "Episode Id",
+      "type": "string"
+    },
+    "chapter_id": {
+      "default": "",
+      "title": "Chapter Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "navigate",
+        "npc_dialog",
+        "battle",
+        "inventory_op",
+        "panel_op",
+        "shop_or_give",
+        "wait_or_cutscene",
+        "unknown_modal"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "t_start_ms": {
+      "title": "T Start Ms",
+      "type": "integer"
+    },
+    "t_end_ms": {
+      "title": "T End Ms",
+      "type": "integer"
+    },
+    "duration_ms": {
+      "title": "Duration Ms",
+      "type": "integer"
+    },
+    "step_range": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Step Range"
+    },
+    "trigger_step_idx": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Trigger Step Idx"
+    },
+    "start_location": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LocationState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "end_location": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LocationState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "active_quest": {
+      "default": "",
+      "title": "Active Quest",
+      "type": "string"
+    },
+    "side_quests": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Side Quests",
+      "type": "array"
+    },
+    "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+    },
+    "evidence_frames": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Evidence Frames",
+      "type": "array"
+    },
+    "confidence": {
+      "default": 0.0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "needs_vlm_review": {
+      "default": false,
+      "title": "Needs Vlm Review",
+      "type": "boolean"
+    },
+    "vlm_note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Vlm Note"
+    }
+  },
+  "required": [
+    "episode_id",
+    "kind",
+    "title",
+    "t_start_ms",
+    "t_end_ms",
+    "duration_ms"
+  ],
+  "title": "EpisodeRecord",
+  "type": "object"
+}
