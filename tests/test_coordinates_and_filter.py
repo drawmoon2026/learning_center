@@ -18,6 +18,7 @@ from learning_center.recorder.host_input_hook import (
 )
 from learning_center.recorder.wuying_capture import (
     FrameRingBuffer,
+    GameRoiTracker,
     WuyingFrameCapture,
     crop_bgr_with_padding,
 )
@@ -189,3 +190,32 @@ def test_wuying_capture_preserves_empty_ring_buffer_instance():
         ring_buffer=shared_ring,
     )
     assert cap.ring_buffer is shared_ring
+
+
+def test_game_roi_tracker_uses_fast_local_search_without_full_scan(tmp_path):
+    """After initial anchor lock, small window shifts are tracked via fast local patch (<2ms)."""
+    import cv2
+
+    rng = np.random.default_rng(42)
+    tpl = rng.integers(0, 255, size=(24, 24, 3), dtype=np.uint8)
+    tpl_path = tmp_path / "anchor.png"
+    ok, buf = cv2.imencode(".png", tpl)
+    assert ok
+    tpl_path.write_bytes(buf.tobytes())
+
+    frame1 = np.zeros((300, 400, 3), dtype=np.uint8)
+    frame1[40:64, 50:74] = tpl
+    tracker = GameRoiTracker(
+        template_path=tpl_path,
+        client_offset=(0, 50),
+        client_size=(200, 150),
+        local_search_radius=32,
+    )
+    roi1, conf1 = tracker.locate(frame1, allow_full_search=True)
+    assert roi1 == (50, 90, 200, 150) and conf1 is not None and conf1 > 0.99
+
+    # Move anchor by (+10, +8) within local_search_radius -> must succeed even with allow_full_search=False
+    frame2 = np.zeros((300, 400, 3), dtype=np.uint8)
+    frame2[48:72, 60:84] = tpl
+    roi2, conf2 = tracker.locate(frame2, allow_full_search=False)
+    assert roi2 == (60, 98, 200, 150) and conf2 is not None and conf2 > 0.99

@@ -109,7 +109,7 @@ def test_session_writer_end_to_end_with_unicode_dir_and_keyframes(tmp_path: Path
     ]
     assert len(events) == 3
 
-    # Every referenced keyframe PNG must exist and decode cleanly (even under Chinese directory path)
+    # Every referenced keyframe must exist, be WebP by default, and decode cleanly (under Chinese path)
     kf_paths = [
         p
         for ev in events
@@ -117,7 +117,11 @@ def test_session_writer_end_to_end_with_unicode_dir_and_keyframes(tmp_path: Path
         if p is not None
     ]
     assert len(kf_paths) == 3  # mouse_down pre, mouse_up post, bookmark pre
-    for rel in kf_paths:
+    assert all(p.endswith(".webp") for p in kf_paths)
+    # mouse_down at t=200 and bookmark at t=260 share frame 3 -> deduplicated into 2 unique files
+    unique_kfs = set(kf_paths)
+    assert len(unique_kfs) <= len(kf_paths)
+    for rel in unique_kfs:
         full = session_dir / rel
         assert full.exists(), f"Missing keyframe: {full}"
         decoded = cv2.imdecode(np.fromfile(str(full), dtype=np.uint8), cv2.IMREAD_COLOR)

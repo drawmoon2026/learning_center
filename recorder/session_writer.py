@@ -1,4 +1,4 @@
-"""Async session writer: H.264 MP4 (PyAV) + frames.jsonl + events.jsonl + pre/post lossless PNG keyframes."""
+"""Async session writer: H.264 MP4 (PyAV) + frames.jsonl + events.jsonl + deduplicated WebP/PNG keyframes."""
 from __future__ import annotations
 
 import json
@@ -7,10 +7,11 @@ import queue
 import re
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Deque, Dict, List, Optional, Set, Tuple
 
 import cv2
 import numpy as np
@@ -18,6 +19,8 @@ import numpy as np
 from learning_center.recorder.host_input_hook import FilteredInputEvent
 from learning_center.recorder.wuying_capture import BufferedFrame, FrameRingBuffer
 from learning_center.schema import (
+    DEFAULT_KEYFRAME_FORMAT,
+    DEFAULT_KEYFRAME_QUALITY,
     DEFAULT_POST_KEYFRAME_DELAY_MS,
     FrameRecord,
     InputEvent,
@@ -51,8 +54,21 @@ def make_session_dir(base_dir: Path, task_tag: str, now: Optional[datetime] = No
     return session_id, session_dir
 
 
-def _save_png_unicode(path: Path, bgr: np.ndarray) -> bool:
-    ok, encoded = cv2.imencode(".png", bgr, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+def save_keyframe_unicode(
+    path: Path,
+    bgr: np.ndarray,
+    *,
+    fmt: str = DEFAULT_KEYFRAME_FORMAT,
+    quality: int = DEFAULT_KEYFRAME_QUALITY,
+) -> bool:
+    """Encode BGR frame as WebP (default q=90) or lossless PNG and write via Unicode-safe Path.write_bytes."""
+    ext = ".webp" if fmt == "webp" else ".png"
+    params = (
+        [cv2.IMWRITE_WEBP_QUALITY, max(1, min(100, int(quality)))]
+        if ext == ".webp"
+        else [cv2.IMWRITE_PNG_COMPRESSION, 1]
+    )
+    ok, encoded = cv2.imencode(ext, bgr, params)
     if not ok:
         return False
     path.write_bytes(encoded.tobytes())
@@ -146,13 +162,17 @@ class _VideoEncoder:
 
 
 @dataclass
-class _PendingPostKeyframe:
-    due_t_ms: int
-    rel_path: str
+class _PendingEvent:
+    record: InputEvent
+    post_due_t_ms: Optional[int] = None
 
 
 class SessionWriter:
-    """Thread-safe asynchronous writer producing a complete learning_center session directory."""
+    """Thread-safe asynchronous writer producing a complete learning_center session directory.
+
+    Deduplicates keyframes by `frame_idx` (`keyframes/f_<frame_idx:06d>.<ext>`) so burst clicks
+    and adjacent pre/post references sharing the same video frame reuse a single image file.
+    """
 
     def __init__(
         self,
@@ -167,6 +187,10 @@ class SessionWriter:
         self.keyframes_dir.mkdir(parents=True, exist_ok=True)
         self.meta = meta
         self.ring_buffer = ring_buffer
+
+        self._kf_fmt = meta.keyframe_format or DEFAULT_KEYFRAME_FORMAT
+        self._kf_quality = int(meta.keyframe_quality or DEFAULT_KEYFRAME_QUALITY)
+        self._kf_ext = "webp" if self._kf_fmt == "webp" else "png"
 
         self._video_path = self.session_dir / "video.mp4"
         self._frames_path = self.session_dir / "frames.jsonl"
@@ -186,7 +210,8 @@ class SessionWriter:
 
         self._frame_queue: queue.Queue[Optional[BufferedFrame]] = queue.Queue(maxsize=max(4, frame_queue_size))
         self._event_queue: queue.SimpleQueue[Optional[Tuple[str, Any]]] = queue.SimpleQueue()
-        self._pending_posts: List[_PendingPostKeyframe] = []
+        self._pending_events: Deque[_PendingEvent] = deque()
+        self._saved_keyframes: Set[str] = set()
 
         self._seq_lock = threading.Lock()
         self._seq = 0
@@ -213,12 +238,29 @@ class SessionWriter:
             self._seq += 1
             return seq
 
+    def _frame_rel_path(self, frame_idx: int) -> str:
+        return f"keyframes/f_{frame_idx:06d}.{self._kf_ext}"
+
     def _write_meta(self) -> None:
         self.meta.stats = self._stats
         self._meta_path.write_text(
             json.dumps(self.meta.model_dump(), ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+
+    def _save_frame_dedup(self, frame: Optional[BufferedFrame]) -> Optional[str]:
+        if frame is None:
+            return None
+        rel = self._frame_rel_path(frame.frame_idx)
+        if rel in self._saved_keyframes:
+            return rel
+        if save_keyframe_unicode(
+            self.session_dir / rel, frame.bgr, fmt=self._kf_fmt, quality=self._kf_quality
+        ):
+            self._saved_keyframes.add(rel)
+            self._stats.keyframe_count += 1
+            return rel
+        return None
 
     def submit_frame(self, frame: BufferedFrame) -> None:
         if self._closed:
@@ -237,10 +279,6 @@ class SessionWriter:
         frame_idx = self._last_frame_idx
         self._last_t_ms = max(self._last_t_ms, ev.t_ms)
 
-        pre_rel: Optional[str] = None
-        post_rel: Optional[str] = None
-        pre_frame: Optional[BufferedFrame] = None
-
         wants_pre = ev.type == "mouse_down" or (
             ev.type == "key_down" and (ev.key or "") not in MODIFIER_NAMES
         )
@@ -248,13 +286,9 @@ class SessionWriter:
             ev.type == "key_down" and (ev.key or "") not in MODIFIER_NAMES
         )
 
+        pre_frame: Optional[BufferedFrame] = None
         if wants_pre:
             pre_frame = self.ring_buffer.at_or_before(ev.t_ms) or self.ring_buffer.latest()
-            if pre_frame is not None:
-                pre_rel = f"keyframes/{seq:06d}_pre.png"
-
-        if wants_post:
-            post_rel = f"keyframes/{seq:06d}_post.png"
 
         record = InputEvent(
             seq=seq,
@@ -269,10 +303,8 @@ class SessionWriter:
             vk=ev.vk,
             key=ev.key,
             mods=list(ev.mods),
-            pre_keyframe=pre_rel,
-            post_keyframe=post_rel,
         )
-        self._event_queue.put_nowait(("event", (record, pre_frame, post_rel)))
+        self._event_queue.put_nowait(("event", (record, pre_frame, wants_post)))
         return seq
 
     def submit_system_event(
@@ -289,12 +321,9 @@ class SessionWriter:
             return -1
         seq = self._next_seq()
         self._last_t_ms = max(self._last_t_ms, t_ms)
-        pre_rel: Optional[str] = None
         pre_frame: Optional[BufferedFrame] = None
         if capture_keyframe:
             pre_frame = self.ring_buffer.at_or_before(t_ms) or self.ring_buffer.latest()
-            if pre_frame is not None:
-                pre_rel = f"keyframes/{seq:06d}_pre.png"
 
         record = InputEvent(
             seq=seq,
@@ -303,12 +332,11 @@ class SessionWriter:
             type=event_type,  # type: ignore[arg-type]
             label=label,
             roi=list(roi) if roi is not None else None,
-            pre_keyframe=pre_rel,
             extra=extra,
         )
         if event_type == "bookmark":
             self._stats.bookmark_count += 1
-        self._event_queue.put_nowait(("event", (record, pre_frame, None)))
+        self._event_queue.put_nowait(("event", (record, pre_frame, False)))
         return seq
 
     def _frame_worker(self) -> None:
@@ -330,45 +358,44 @@ class SessionWriter:
             except Exception as exc:
                 logger.exception("Frame write failed: %s", exc)
 
-    def _flush_due_posts(self, current_t_ms: int, *, force: bool = False) -> None:
-        if not self._pending_posts:
-            return
-        remaining: List[_PendingPostKeyframe] = []
-        for item in self._pending_posts:
-            if force or current_t_ms >= item.due_t_ms:
-                frame = self.ring_buffer.nearest(item.due_t_ms) or self.ring_buffer.latest()
-                if frame is not None:
-                    if _save_png_unicode(self.session_dir / item.rel_path, frame.bgr):
-                        self._stats.keyframe_count += 1
-            else:
-                remaining.append(item)
-        self._pending_posts = remaining
+    def _flush_ready_events(self, current_t_ms: int, *, force: bool = False) -> None:
+        while self._pending_events:
+            head = self._pending_events[0]
+            if head.post_due_t_ms is not None and not force and current_t_ms < head.post_due_t_ms:
+                break
+            self._pending_events.popleft()
+            rec = head.record
+            if head.post_due_t_ms is not None:
+                post_frame = self.ring_buffer.nearest(head.post_due_t_ms) or self.ring_buffer.latest()
+                post_rel = self._save_frame_dedup(post_frame)
+                if post_rel is not None:
+                    rec = rec.model_copy(update={"post_keyframe": post_rel})
+            self._events_fp.write(
+                json.dumps(rec.model_dump(exclude_none=True), ensure_ascii=False) + "\n"
+            )
+            self._stats.event_count += 1
 
     def _event_worker(self) -> None:
         delay_ms = int(self.meta.post_keyframe_delay_ms or DEFAULT_POST_KEYFRAME_DELAY_MS)
         while True:
             msg = self._event_queue.get()
             if msg is None:
-                self._flush_due_posts(self._last_t_ms, force=True)
+                self._flush_ready_events(self._last_t_ms, force=True)
                 break
             kind, payload = msg
             if kind == "tick":
-                self._flush_due_posts(int(payload), force=False)
+                self._flush_ready_events(int(payload), force=False)
                 continue
             if kind == "event":
-                record, pre_frame, post_rel = payload
+                record, pre_frame, wants_post = payload
                 try:
-                    if pre_frame is not None and record.pre_keyframe:
-                        if _save_png_unicode(self.session_dir / record.pre_keyframe, pre_frame.bgr):
-                            self._stats.keyframe_count += 1
-                    if post_rel:
-                        self._pending_posts.append(
-                            _PendingPostKeyframe(due_t_ms=record.t_ms + delay_ms, rel_path=post_rel)
-                        )
-                    self._events_fp.write(
-                        json.dumps(record.model_dump(exclude_none=True), ensure_ascii=False) + "\n"
-                    )
-                    self._stats.event_count += 1
+                    if pre_frame is not None:
+                        pre_rel = self._save_frame_dedup(pre_frame)
+                        if pre_rel is not None:
+                            record = record.model_copy(update={"pre_keyframe": pre_rel})
+                    due = (record.t_ms + delay_ms) if wants_post else None
+                    self._pending_events.append(_PendingEvent(record=record, post_due_t_ms=due))
+                    self._flush_ready_events(self._last_t_ms, force=False)
                 except Exception as exc:
                     logger.exception("Event write failed: %s", exc)
 
@@ -377,9 +404,9 @@ class SessionWriter:
             return self.meta
 
         # Allow briefly pending post-action frames to arrive before sealing.
-        if self._pending_posts and wait_post_s > 0:
+        if self._pending_events and wait_post_s > 0:
             deadline = time.monotonic() + min(1.0, wait_post_s)
-            while self._pending_posts and time.monotonic() < deadline:
+            while self._pending_events and time.monotonic() < deadline:
                 time.sleep(0.03)
 
         self._closed = True

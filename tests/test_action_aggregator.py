@@ -79,3 +79,14 @@ def test_aggregate_click_double_click_drag_scroll_hotkey_and_bookmark():
     assert steps[3].keys == ["alt", "e"]
     assert steps[4].key == "f9"
     assert steps[5].label == "bookmark_01"
+
+
+def test_fast_micro_slip_is_click_not_drag():
+    """Fast hand-slip (20px in 50ms) should classify as click, not drag."""
+    events = [
+        InputEvent(seq=1, t_ms=100, frame_idx=1, type="mouse_down", button="left", game_xy=[400, 300], in_game=True),
+        InputEvent(seq=2, t_ms=150, frame_idx=2, type="mouse_up", button="left", game_xy=[420, 300], in_game=True),
+    ]
+    steps = aggregate_events(events)
+    assert len(steps) == 1
+    assert steps[0].type == "click"

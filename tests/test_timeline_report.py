@@ -64,9 +64,11 @@ def test_digest_generates_steps_and_xss_safe_timeline_html(tmp_path: Path):
     html_text = html_path.read_text(encoding="utf-8")
     assert "<script>alert(1)</script>" not in html_text
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_text
-    assert "keyframes/000000_pre.png" in html_text
-    assert "keyframes/000001_post.png" in html_text
+    assert "keyframes/f_000001.webp" in html_text
+    assert "keyframes/f_000003.webp" in html_text
     assert 'cx="500" cy="350"' in html_text
+    assert 'id="page-size"' in html_text
+    assert 'id="jump-step"' in html_text
 
     # CLI digest subcommand exits 0
     assert cli_main(["digest", str(session_dir)]) == 0

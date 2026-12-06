@@ -1,21 +1,23 @@
-"""Offline keyframe recovery: extract missing pre/post PNG keyframes from `video.mp4` in a single sequential pass."""
+"""Offline keyframe recovery & WebP deduplication migration from `video.mp4` in a single sequential pass."""
 from __future__ import annotations
 
 import bisect
 import json
-from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Set
 
 import cv2
 
 from learning_center.postprocess.action_aggregator import load_events
 from learning_center.postprocess.timeline_report import build_session_digest
 from learning_center.schema import (
+    DEFAULT_KEYFRAME_FORMAT,
+    DEFAULT_KEYFRAME_QUALITY,
     DEFAULT_POST_KEYFRAME_DELAY_MS,
     FrameRecord,
     InputEvent,
+    KeyframeFormat,
     SessionMeta,
 )
 
@@ -27,6 +29,7 @@ class BackfillResult:
     session_dir: Path
     written_keyframes: int
     existing_keyframes: int
+    removed_legacy_files: int
     updated_events: int
     total_video_frames_scanned: int
 
@@ -60,10 +63,12 @@ def _pos_nearest(ts_list: List[int], target_t_ms: int) -> int:
 def backfill_session_keyframes(
     session_dir: str | Path,
     *,
+    keyframe_format: KeyframeFormat = DEFAULT_KEYFRAME_FORMAT,
+    quality: int = DEFAULT_KEYFRAME_QUALITY,
+    migrate_existing: bool = False,
     rebuild_digest: bool = True,
-    png_compression: int = 1,
 ) -> BackfillResult:
-    """Backfill any missing pre/post keyframes for a session directly from `video.mp4`."""
+    """Backfill missing keyframes (or migrate legacy PNG keyframes to deduplicated WebP) from `video.mp4`."""
     root = Path(session_dir).resolve()
     meta_path = root / "meta.json"
     frames_path = root / "frames.jsonl"
@@ -84,10 +89,19 @@ def backfill_session_keyframes(
     kf_dir = root / "keyframes"
     kf_dir.mkdir(parents=True, exist_ok=True)
 
+    ext = "webp" if keyframe_format == "webp" else "png"
+    encode_ext = f".{ext}"
+    encode_params = (
+        [cv2.IMWRITE_WEBP_QUALITY, max(1, min(100, int(quality)))]
+        if ext == "webp"
+        else [cv2.IMWRITE_PNG_COMPRESSION, 1]
+    )
+
     ts_list = [f.t_ms for f in frames]
     delay_ms = int(meta.post_keyframe_delay_ms or DEFAULT_POST_KEYFRAME_DELAY_MS)
 
-    needed_by_video_pos: Dict[int, List[str]] = defaultdict(list)
+    needed_by_video_pos: Dict[int, Set[str]] = {}
+    referenced_rels: Set[str] = set()
     existing_count = 0
     updated_events = 0
     new_events: List[InputEvent] = []
@@ -106,24 +120,31 @@ def backfill_session_keyframes(
         post_rel = ev.post_keyframe
         changed = False
 
-        if wants_pre and not pre_rel:
-            pre_rel = f"keyframes/{ev.seq:06d}_pre.png"
-            changed = True
-        if wants_post and not post_rel:
-            post_rel = f"keyframes/{ev.seq:06d}_post.png"
-            changed = True
-
-        if pre_rel:
+        if wants_pre:
+            pre_pos = _pos_at_or_before(ts_list, ev.t_ms)
+            canonical_pre = f"keyframes/f_{frames[pre_pos].frame_idx:06d}.{ext}"
+            if migrate_existing or not pre_rel:
+                if pre_rel != canonical_pre:
+                    pre_rel = canonical_pre
+                    changed = True
+            referenced_rels.add(pre_rel)
             if (root / pre_rel).is_file():
                 existing_count += 1
             else:
-                needed_by_video_pos[_pos_at_or_before(ts_list, ev.t_ms)].append(pre_rel)
+                needed_by_video_pos.setdefault(pre_pos, set()).add(pre_rel)
 
-        if post_rel:
+        if wants_post:
+            post_pos = _pos_nearest(ts_list, ev.t_ms + delay_ms)
+            canonical_post = f"keyframes/f_{frames[post_pos].frame_idx:06d}.{ext}"
+            if migrate_existing or not post_rel:
+                if post_rel != canonical_post:
+                    post_rel = canonical_post
+                    changed = True
+            referenced_rels.add(post_rel)
             if (root / post_rel).is_file():
                 existing_count += 1
             else:
-                needed_by_video_pos[_pos_nearest(ts_list, ev.t_ms + delay_ms)].append(post_rel)
+                needed_by_video_pos.setdefault(post_pos, set()).add(post_rel)
 
         if changed:
             updated_events += 1
@@ -142,9 +163,7 @@ def backfill_session_keyframes(
                 targets = needed_by_video_pos.get(pos)
                 if targets:
                     bgr = vframe.to_ndarray(format="bgr24")
-                    ok, encoded = cv2.imencode(
-                        ".png", bgr, [cv2.IMWRITE_PNG_COMPRESSION, int(png_compression)]
-                    )
+                    ok, encoded = cv2.imencode(encode_ext, bgr, encode_params)
                     if ok:
                         raw_bytes = encoded.tobytes()
                         for rel in targets:
@@ -157,8 +176,24 @@ def backfill_session_keyframes(
         lines = [json.dumps(ev.model_dump(exclude_none=True), ensure_ascii=False) for ev in new_events]
         events_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
 
-    # Sync meta.json keyframe_count
-    total_kf_on_disk = sum(1 for p in kf_dir.iterdir() if p.is_file() and p.suffix.lower() == ".png")
+    # Clean up unreferenced legacy files when migrating formats (e.g. old PNG -> deduplicated WebP)
+    removed_legacy = 0
+    if migrate_existing:
+        referenced_names = {Path(rel).name for rel in referenced_rels}
+        for candidate in list(kf_dir.iterdir()):
+            if (
+                candidate.is_file()
+                and candidate.suffix.lower() in (".png", ".webp")
+                and candidate.name not in referenced_names
+            ):
+                candidate.unlink()
+                removed_legacy += 1
+
+    total_kf_on_disk = sum(
+        1 for p in kf_dir.iterdir() if p.is_file() and p.suffix.lower() in (".png", ".webp")
+    )
+    meta.keyframe_format = keyframe_format
+    meta.keyframe_quality = int(quality)
     meta.stats.keyframe_count = total_kf_on_disk
     meta_path.write_text(json.dumps(meta.model_dump(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -169,6 +204,7 @@ def backfill_session_keyframes(
         session_dir=root,
         written_keyframes=written_count,
         existing_keyframes=existing_count,
+        removed_legacy_files=removed_legacy,
         updated_events=updated_events,
         total_video_frames_scanned=scanned,
     )

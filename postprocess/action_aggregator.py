@@ -66,7 +66,8 @@ def _format_summary(step: StepRecord) -> str:
 def aggregate_events(
     events: List[InputEvent],
     *,
-    drag_threshold_px: float = 12.0,
+    drag_threshold_px: float = 28.0,
+    drag_min_duration_ms: int = 120,
     double_click_ms: int = 380,
     double_click_dist_px: float = 10.0,
     scroll_merge_ms: int = 400,
@@ -106,13 +107,14 @@ def aggregate_events(
                 )
             else:
                 dist = _xy_dist(_best_xy(down), _best_xy(ev))
-                is_drag = dist >= drag_threshold_px
+                hold_ms = max(0, ev.t_ms - down.t_ms)
+                is_drag = dist >= drag_threshold_px and hold_ms >= drag_min_duration_ms
                 step = StepRecord(
                     step_idx=0,
                     type="drag" if is_drag else "click",
                     t_start_ms=down.t_ms,
                     t_end_ms=ev.t_ms,
-                    duration_ms=max(0, ev.t_ms - down.t_ms),
+                    duration_ms=hold_ms,
                     frame_start=down.frame_idx,
                     frame_end=ev.frame_idx,
                     button=ev.button,

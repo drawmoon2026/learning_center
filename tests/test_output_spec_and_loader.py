@@ -94,3 +94,15 @@ def test_loader_validate_iter_samples_and_security(tmp_path: Path):
     assert cli_main(["backfill-keyframes", str(session_dir)]) == 0
     recovered = validate_session(session_dir)
     assert recovered.ok, f"Expected backfill to recover session, got: {recovered.errors}"
+
+    # Migration to PNG and back to deduplicated WebP cleans up legacy files cleanly
+    assert cli_main(["backfill-keyframes", "--format", "png", "--migrate-existing", str(session_dir)]) == 0
+    png_files = list((session_dir / "keyframes").glob("*.png"))
+    webp_files = list((session_dir / "keyframes").glob("*.webp"))
+    assert len(png_files) >= 1 and len(webp_files) == 0
+    assert validate_session(session_dir).ok
+
+    assert cli_main(["backfill-keyframes", "--format", "webp", "--migrate-existing", str(session_dir)]) == 0
+    assert len(list((session_dir / "keyframes").glob("*.png"))) == 0
+    assert len(list((session_dir / "keyframes").glob("*.webp"))) >= 1
+    assert validate_session(session_dir).ok

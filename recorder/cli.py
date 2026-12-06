@@ -27,7 +27,13 @@ from learning_center.recorder.wuying_capture import (
     load_fallback_roi_from_machines,
     resolve_wuying_window,
 )
-from learning_center.schema import DEFAULT_FPS, DEFAULT_POST_KEYFRAME_DELAY_MS, SessionMeta
+from learning_center.schema import (
+    DEFAULT_FPS,
+    DEFAULT_KEYFRAME_FORMAT,
+    DEFAULT_KEYFRAME_QUALITY,
+    DEFAULT_POST_KEYFRAME_DELAY_MS,
+    SessionMeta,
+)
 
 logger = logging.getLogger("learning_center.cli")
 DEFAULT_SESSIONS_DIR = Path(__file__).resolve().parents[1] / "sessions"
@@ -133,6 +139,8 @@ def cmd_record(args: argparse.Namespace) -> int:
         crop_mode=args.crop,
         video_size=[int(video_size[0]), int(video_size[1])],
         fps=int(args.fps),
+        keyframe_format=args.keyframe_format,
+        keyframe_quality=int(args.keyframe_quality),
         post_keyframe_delay_ms=int(args.post_delay_ms),
         initial_game_roi=list(init_roi) if init_roi is not None else None,
         anchor_confidence=round(float(init_conf), 4) if init_conf is not None else None,
@@ -255,10 +263,17 @@ def cmd_backfill_keyframes(args: argparse.Namespace) -> int:
     from learning_center.postprocess.keyframe_backfill import backfill_session_keyframes
 
     session_dir = Path(args.session_dir).resolve()
-    res = backfill_session_keyframes(session_dir, rebuild_digest=not args.no_digest)
+    res = backfill_session_keyframes(
+        session_dir,
+        keyframe_format=args.format,
+        quality=int(args.quality),
+        migrate_existing=bool(args.migrate_existing),
+        rebuild_digest=not args.no_digest,
+    )
     print(
-        f"关键帧补齐完成: 新写入={res.written_keyframes} | 已存在={res.existing_keyframes} | "
-        f"补全事件引用={res.updated_events} | 扫描视频帧={res.total_video_frames_scanned}"
+        f"关键帧处理完成: 新写入={res.written_keyframes} | 复用已有={res.existing_keyframes} | "
+        f"清理旧图={res.removed_legacy_files} | 更新事件={res.updated_events} | "
+        f"扫描视频帧={res.total_video_frames_scanned}"
     )
     return 0
 
@@ -279,6 +294,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.add_argument("--crop", choices=["game", "wuying"], default="game", help="录制裁剪模式（默认 game=1024x768 纯游戏区）")
     p_rec.add_argument("--roi", default="", help="手动指定游戏 ROI（x,y,w,h），不填则自动锚点定位")
     p_rec.add_argument("--fps", type=int, default=DEFAULT_FPS, help=f"视频采样帧率（默认 {DEFAULT_FPS}）")
+    p_rec.add_argument(
+        "--keyframe-format",
+        choices=["webp", "png"],
+        default=DEFAULT_KEYFRAME_FORMAT,
+        help=f"关键帧图片格式（默认 {DEFAULT_KEYFRAME_FORMAT}）",
+    )
+    p_rec.add_argument(
+        "--keyframe-quality",
+        type=int,
+        default=DEFAULT_KEYFRAME_QUALITY,
+        help=f"WebP 关键帧质量 1-100（默认 {DEFAULT_KEYFRAME_QUALITY}）",
+    )
     p_rec.add_argument("--post-delay-ms", type=int, default=DEFAULT_POST_KEYFRAME_DELAY_MS, help="动作后结果关键帧延迟毫秒")
     p_rec.add_argument("--note", default="", help="会话备注")
     p_rec.add_argument("--out-dir", default=str(DEFAULT_SESSIONS_DIR), help="会话输出根目录")
@@ -298,8 +325,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_sch.add_argument("--out", default="", help="输出目录（默认 learning_center/schemas）")
     p_sch.set_defaults(func=cmd_export_schema)
 
-    p_bf = sub.add_parser("backfill-keyframes", help="从 video.mp4 离线补齐缺失的 pre/post 关键帧并重建时间轴")
+    p_bf = sub.add_parser("backfill-keyframes", help="从 video.mp4 离线补齐或迁移压缩 pre/post 关键帧并重建时间轴")
     p_bf.add_argument("session_dir", help="会话目录路径")
+    p_bf.add_argument("--format", choices=["webp", "png"], default=DEFAULT_KEYFRAME_FORMAT, help="目标关键帧格式（默认 webp）")
+    p_bf.add_argument("--quality", type=int, default=DEFAULT_KEYFRAME_QUALITY, help="WebP 质量（默认 90）")
+    p_bf.add_argument("--migrate-existing", action="store_true", help="将已有旧关键帧迁移为按帧号去重的目标格式并清理旧文件")
     p_bf.add_argument("--no-digest", action="store_true", help="补齐后不重新生成 steps.jsonl 和 timeline.html")
     p_bf.set_defaults(func=cmd_backfill_keyframes)
 

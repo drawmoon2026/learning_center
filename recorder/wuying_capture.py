@@ -141,16 +141,24 @@ class GameRoiTracker:
         client_size: Tuple[int, int] = DEFAULT_GAME_SIZE,
         fallback_roi: Optional[ROI] = None,
         recheck_interval_s: float = 1.5,
+        local_search_radius: int = 48,
+        full_fallback_interval_s: float = 4.0,
     ):
         self.template_path = Path(template_path)
         self.match_threshold = float(match_threshold)
         self.client_offset = client_offset
         self.client_size = client_size
         self.recheck_interval_s = float(recheck_interval_s)
+        self.local_search_radius = max(16, int(local_search_radius))
+        self.full_fallback_interval_s = max(1.0, float(full_fallback_interval_s))
         self._lock = threading.Lock()
         self._roi: Optional[ROI] = fallback_roi
         self._confidence: Optional[float] = None
+        self._last_anchor_xy: Optional[Tuple[int, int]] = None
         self._last_check_mono: float = 0.0
+        self._last_full_search_mono: float = 0.0
+        self._template_bgr: Optional[np.ndarray] = None
+        self._template_loaded: bool = False
 
     @property
     def roi(self) -> Optional[ROI]:
@@ -162,14 +170,85 @@ class GameRoiTracker:
         with self._lock:
             return self._confidence
 
-    def locate(self, frame_bgr: np.ndarray) -> Tuple[Optional[ROI], Optional[float]]:
-        """Run OpenCV template match via `rdp_center.core.window_calibrator.locate_anchor`."""
+    def _load_template(self) -> Optional[np.ndarray]:
+        if self._template_loaded:
+            return self._template_bgr
+        self._template_loaded = True
+        if not self.template_path.exists():
+            return None
+        try:
+            raw = np.fromfile(str(self.template_path), dtype=np.uint8)
+            self._template_bgr = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+        except Exception:
+            self._template_bgr = None
+        return self._template_bgr
+
+    def _match_region(
+        self,
+        frame_bgr: np.ndarray,
+        template: np.ndarray,
+        x0: int,
+        y0: int,
+        x1: int,
+        y1: int,
+    ) -> Optional[Tuple[int, int, float]]:
+        th, tw = template.shape[:2]
+        if (x1 - x0) < tw or (y1 - y0) < th:
+            return None
+        patch = frame_bgr[y0:y1, x0:x1]
+        res = cv2.matchTemplate(patch, template, cv2.TM_CCOEFF_NORMED)
+        _, max_val, _, max_loc = cv2.minMaxLoc(res)
+        conf = float(max_val)
+        if conf < self.match_threshold:
+            return None
+        return (x0 + int(max_loc[0]), y0 + int(max_loc[1]), conf)
+
+    def _commit_match(self, ax: int, ay: int, conf: float) -> ROI:
+        cx = ax + int(self.client_offset[0])
+        cy = ay + int(self.client_offset[1])
+        cw, ch = int(self.client_size[0]), int(self.client_size[1])
+        roi: ROI = (cx, cy, cw, ch)
+        with self._lock:
+            self._roi = roi
+            self._confidence = conf
+            self._last_anchor_xy = (ax, ay)
+            self._last_check_mono = time.monotonic()
+        return roi
+
+    def locate(self, frame_bgr: np.ndarray, *, allow_full_search: bool = True) -> Tuple[Optional[ROI], Optional[float]]:
+        """Locate game client ROI: tries fast ±local_search_radius patch first (<2ms), falls back to full frame."""
+        template = self._load_template()
+        if template is None:
+            return self.roi, None
+
+        fh, fw = frame_bgr.shape[:2]
+        th, tw = template.shape[:2]
+        if th > fh or tw > fw:
+            return self.roi, None
+
+        # 1) Ultra-fast local window check around previous anchor position (< 2ms)
+        with self._lock:
+            last_anchor = self._last_anchor_xy
+        if last_anchor is not None:
+            ax, ay = last_anchor
+            r = self.local_search_radius
+            x0 = max(0, ax - r)
+            y0 = max(0, ay - r)
+            x1 = min(fw, ax + tw + r)
+            y1 = min(fh, ay + th + r)
+            hit = self._match_region(frame_bgr, template, x0, y0, x1, y1)
+            if hit is not None:
+                roi = self._commit_match(hit[0], hit[1], hit[2])
+                return roi, hit[2]
+
+        if not allow_full_search:
+            return self.roi, None
+
+        # 2) Full-frame search via rdp_center's canonical locate_anchor
         from rdp_center.core.models import AnchorSpec
         from rdp_center.core.window_calibrator import locate_anchor
 
-        if not self.template_path.exists():
-            return self.roi, None
-
+        self._last_full_search_mono = time.monotonic()
         spec = AnchorSpec(
             template_path=str(self.template_path),
             match_threshold=self.match_threshold,
@@ -181,14 +260,11 @@ class GameRoiTracker:
         except Exception:
             return self.roi, None
 
-        with self._lock:
-            self._roi = match.client_roi
-            self._confidence = match.confidence
-            self._last_check_mono = time.monotonic()
-        return match.client_roi, match.confidence
+        roi = self._commit_match(match.anchor_x, match.anchor_y, match.confidence)
+        return roi, match.confidence
 
     def maybe_recheck(self, frame_bgr: np.ndarray) -> Optional[Tuple[Optional[ROI], ROI, float]]:
-        """Periodically check whether the game window moved inside Wuying.
+        """Periodically check whether the game window moved inside Wuying without stalling 15 FPS capture.
 
         Returns `(old_roi, new_roi, confidence)` if shifted by >= 2px, else `None`.
         """
@@ -198,7 +274,8 @@ class GameRoiTracker:
         self._last_check_mono = now
 
         old_roi = self.roi
-        new_roi, conf = self.locate(frame_bgr)
+        allow_full = (now - self._last_full_search_mono) >= self.full_fallback_interval_s
+        new_roi, conf = self.locate(frame_bgr, allow_full_search=allow_full)
         if new_roi is None or conf is None:
             return None
         if old_roi is None:

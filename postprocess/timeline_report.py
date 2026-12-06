@@ -112,7 +112,7 @@ def render_timeline_html(meta: SessionMeta, steps: List[StepRecord], session_dir
 
         media_html = f'<div class="shots">{"".join(media_parts)}</div>' if media_parts else ""
         cards.append(
-            f'<article class="card" data-group="{group}">'
+            f'<article class="card" data-group="{group}" data-step="{s.step_idx}" data-time="{time_str}">'
             f'<div class="card-head">'
             f'<span class="idx">#{s.step_idx:03d}</span>'
             f'<span class="badge {badge_cls}">{html.escape(s.type.upper())}</span>'
@@ -143,9 +143,14 @@ def render_timeline_html(meta: SessionMeta, steps: List[StepRecord], session_dir
   h1 {{ margin:0 0 6px; font-size:18px; }}
   .stats {{ font-size:13px; color:var(--muted); display:flex; flex-wrap:wrap; gap:14px; }}
   .note {{ margin:6px 0 0; font-size:13px; color:#cbd5e1; }}
-  .filters {{ margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; }}
+  .filters {{ margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }}
   .filters button {{ background:#1e293b; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:5px 12px; cursor:pointer; font-size:12px; }}
   .filters button.active {{ background:#2563eb; border-color:#3b82f6; }}
+  .pager {{ margin-left:auto; display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--muted); }}
+  .pager input, .pager select {{ background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 8px; font-size:12px; }}
+  .pager input {{ width:76px; }}
+  .pager button:disabled {{ opacity:0.4; cursor:not-allowed; }}
+  .card.highlight {{ border-color:#38bdf8; box-shadow:0 0 0 2px #38bdf855; }}
   main {{ max-width:1280px; margin:16px auto 64px; padding:0 16px; display:flex; flex-direction:column; gap:12px; }}
   .card {{ background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }}
   .card.hidden {{ display:none; }}
@@ -189,6 +194,19 @@ def render_timeline_html(meta: SessionMeta, steps: List[StepRecord], session_dir
     <button onclick="setFilter('key', this)">键盘/快捷键</button>
     <button onclick="setFilter('bookmark', this)">书签节点</button>
     <button onclick="setFilter('state', this)">状态/ROI变更</button>
+    <div class="pager">
+      <button id="btn-prev" onclick="changePage(-1)">上一页</button>
+      <span id="page-info">第 1 / 1 页</span>
+      <button id="btn-next" onclick="changePage(1)">下一页</button>
+      <select id="page-size" onchange="setPageSize(this.value)">
+        <option value="50">50 步/页</option>
+        <option value="100" selected>100 步/页</option>
+        <option value="200">200 步/页</option>
+        <option value="0">全部显示</option>
+      </select>
+      <input id="jump-step" type="number" min="1" max="{max(1, len(steps))}" placeholder="跳步骤#" onkeydown="if(event.key==='Enter') jumpToStep()" />
+      <button onclick="jumpToStep()">跳转</button>
+    </div>
   </div>
 </header>
 <main>
@@ -196,17 +214,77 @@ def render_timeline_html(meta: SessionMeta, steps: List[StepRecord], session_dir
 </main>
 <div id="modal" onclick="this.style.display='none'"><img id="modal-img" src="" /></div>
 <script>
-function setFilter(group, btn) {{
-  document.querySelectorAll('.filters button').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  document.querySelectorAll('.card[data-group]').forEach(el => {{
-    el.classList.toggle('hidden', group !== 'all' && el.dataset.group !== group);
-  }});
+let currentGroup = 'all';
+let currentPage = 1;
+let pageSize = 100;
+
+function getFilteredCards() {{
+  return Array.from(document.querySelectorAll('.card[data-group]')).filter(
+    el => currentGroup === 'all' || el.dataset.group === currentGroup
+  );
 }}
+
+function renderPage() {{
+  const allCards = Array.from(document.querySelectorAll('.card[data-group]'));
+  const filtered = getFilteredCards();
+  const effSize = pageSize > 0 ? pageSize : Math.max(1, filtered.length);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / effSize));
+  if (currentPage > totalPages) currentPage = totalPages;
+  if (currentPage < 1) currentPage = 1;
+  const start = (currentPage - 1) * effSize;
+  const end = start + effSize;
+  const visibleSet = new Set(filtered.slice(start, end));
+
+  allCards.forEach(el => el.classList.toggle('hidden', !visibleSet.has(el)));
+
+  const slice = filtered.slice(start, end);
+  const span = slice.length ? ` (${{slice[0].dataset.time}} ~ ${{slice[slice.length - 1].dataset.time}})` : '';
+  document.getElementById('page-info').textContent = `第 ${{currentPage}} / ${{totalPages}} 页 · 共 ${{filtered.length}} 步${{span}}`;
+  document.getElementById('btn-prev').disabled = currentPage <= 1;
+  document.getElementById('btn-next').disabled = currentPage >= totalPages;
+}}
+
+function setFilter(group, btn) {{
+  document.querySelectorAll('.filters > button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  currentGroup = group;
+  currentPage = 1;
+  renderPage();
+  window.scrollTo({{ top: 0, behavior: 'smooth' }});
+}}
+
+function changePage(delta) {{
+  currentPage += delta;
+  renderPage();
+  window.scrollTo({{ top: 0, behavior: 'smooth' }});
+}}
+
+function setPageSize(val) {{
+  pageSize = parseInt(val, 10) || 0;
+  currentPage = 1;
+  renderPage();
+}}
+
+function jumpToStep() {{
+  const target = parseInt(document.getElementById('jump-step').value, 10);
+  if (!target) return;
+  const filtered = getFilteredCards();
+  const idx = filtered.findIndex(el => parseInt(el.dataset.step, 10) === target);
+  if (idx < 0) return;
+  if (pageSize > 0) currentPage = Math.floor(idx / pageSize) + 1;
+  renderPage();
+  const el = filtered[idx];
+  el.classList.add('highlight');
+  el.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
+  setTimeout(() => el.classList.remove('highlight'), 2200);
+}}
+
 function openZoom(src) {{
   document.getElementById('modal-img').src = src;
   document.getElementById('modal').style.display = 'flex';
 }}
+
+renderPage();
 </script>
 </body>
 </html>
