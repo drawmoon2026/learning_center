@@ -1,0 +1,180 @@
+{
+  "$defs": {
+    "SessionStats": {
+      "properties": {
+        "duration_ms": {
+          "default": 0,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "frame_count": {
+          "default": 0,
+          "title": "Frame Count",
+          "type": "integer"
+        },
+        "event_count": {
+          "default": 0,
+          "title": "Event Count",
+          "type": "integer"
+        },
+        "keyframe_count": {
+          "default": 0,
+          "title": "Keyframe Count",
+          "type": "integer"
+        },
+        "dropped_moves": {
+          "default": 0,
+          "title": "Dropped Moves",
+          "type": "integer"
+        },
+        "dropped_frames": {
+          "default": 0,
+          "title": "Dropped Frames",
+          "type": "integer"
+        },
+        "bookmark_count": {
+          "default": 0,
+          "title": "Bookmark Count",
+          "type": "integer"
+        }
+      },
+      "title": "SessionStats",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "session_id": {
+      "title": "Session Id",
+      "type": "string"
+    },
+    "task_tag": {
+      "title": "Task Tag",
+      "type": "string"
+    },
+    "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+    },
+    "started_at_iso": {
+      "title": "Started At Iso",
+      "type": "string"
+    },
+    "ended_at_iso": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ended At Iso"
+    },
+    "window_title": {
+      "title": "Window Title",
+      "type": "string"
+    },
+    "window_hwnd": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Window Hwnd"
+    },
+    "window_client_size": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Window Client Size",
+      "type": "array"
+    },
+    "crop_mode": {
+      "default": "game",
+      "enum": [
+        "game",
+        "wuying"
+      ],
+      "title": "Crop Mode",
+      "type": "string"
+    },
+    "video_size": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Video Size",
+      "type": "array"
+    },
+    "fps": {
+      "default": 15,
+      "title": "Fps",
+      "type": "integer"
+    },
+    "video_codec": {
+      "default": "h264",
+      "title": "Video Codec",
+      "type": "string"
+    },
+    "post_keyframe_delay_ms": {
+      "default": 350,
+      "title": "Post Keyframe Delay Ms",
+      "type": "integer"
+    },
+    "initial_game_roi": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Initial Game Roi"
+    },
+    "anchor_confidence": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Anchor Confidence"
+    },
+    "hotkeys": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Hotkeys",
+      "type": "object"
+    },
+    "stats": {
+      "$ref": "#/$defs/SessionStats"
+    }
+  },
+  "required": [
+    "session_id",
+    "task_tag",
+    "started_at_iso",
+    "window_title"
+  ],
+  "title": "SessionMeta",
+  "type": "object"
+}

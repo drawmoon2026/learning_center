@@ -1,0 +1,176 @@
+"""Offline tests for Wuying->game coordinate mapping, ROI cropping, and host input filtering."""
+from __future__ import annotations
+
+import numpy as np
+
+from learning_center.recorder.host_input_hook import (
+    HostEventFilter,
+    RawHookEvent,
+    WM_KEYDOWN,
+    WM_KEYUP,
+    WM_LBUTTONDOWN,
+    WM_LBUTTONUP,
+    WM_MOUSEMOVE,
+    WM_MOUSEWHEEL,
+    WindowProbeResult,
+    map_wuying_to_game,
+    vk_to_name,
+)
+from learning_center.recorder.wuying_capture import crop_bgr_with_padding
+
+
+def _probe(
+    *,
+    target_hwnd: int = 1001,
+    fg_hwnd: int = 1001,
+    point_root_hwnd: int | None = 1001,
+    visible: bool = True,
+    iconic: bool = False,
+    client_size=(1920, 1009),
+    wuying_xy=(500, 300),
+) -> WindowProbeResult:
+    return WindowProbeResult(
+        target_visible=visible,
+        target_iconic=iconic,
+        foreground_hwnd=fg_hwnd,
+        point_root_hwnd=point_root_hwnd,
+        client_size=client_size,
+        wuying_xy=wuying_xy,
+    )
+
+
+def test_map_wuying_to_game_offset_scale_and_bounds():
+    roi = (348, 116, 1024, 768)
+    xy, in_game = map_wuying_to_game((348 + 494, 116 + 340), roi)
+    assert xy == (494, 340)
+    assert in_game is True
+
+    # Outside game client ROI (on Wuying desktop margin)
+    xy_out, in_game_out = map_wuying_to_game((100, 50), roi)
+    assert xy_out == (-248, -66)
+    assert in_game_out is False
+
+    # Scaled ROI (e.g., 512x384 window scaled to 1024x768)
+    xy_scaled, in_scaled = map_wuying_to_game((100 + 256, 50 + 192), (100, 50, 512, 384))
+    assert xy_scaled == (512, 384)
+    assert in_scaled is True
+
+    # Missing ROI
+    assert map_wuying_to_game((500, 500), None) == (None, False)
+
+
+def test_crop_bgr_with_padding_handles_in_bounds_and_partial_oob():
+    img = np.full((200, 300, 3), 120, dtype=np.uint8)
+    crop = crop_bgr_with_padding(img, (10, 20, 100, 80))
+    assert crop.shape == (80, 100, 3)
+    assert int(crop[0, 0, 0]) == 120
+
+    # Partially out of bounds
+    oob = crop_bgr_with_padding(img, (-10, 150, 60, 80))
+    assert oob.shape == (80, 60, 3)
+    assert int(oob[0, 0, 0]) == 0
+    assert int(oob[0, 15, 0]) == 120
+    assert int(oob[70, 15, 0]) == 0
+
+
+def test_filter_drops_other_windows_occluded_and_paused_events():
+    start_ns = 1_000_000_000
+    flt = HostEventFilter(
+        target_hwnd=1001,
+        start_mono_ns=start_ns,
+        get_game_roi=lambda: (348, 116, 1024, 768),
+    )
+
+    # 1) Keyboard typed in another app (fg_hwnd != 1001) -> strictly dropped
+    ev, hk = flt.process(
+        RawHookEvent(kind="key", msg=WM_KEYDOWN, mono_ns=start_ns + 10_000_000, vk=ord("E")),
+        _probe(fg_hwnd=9999),
+    )
+    assert ev is None and hk is None
+
+    # 2) Mouse over occluded window (point_root_hwnd != 1001) -> strictly dropped
+    ev, hk = flt.process(
+        RawHookEvent(kind="mouse", msg=WM_LBUTTONDOWN, mono_ns=start_ns + 20_000_000),
+        _probe(fg_hwnd=1001, point_root_hwnd=8888, wuying_xy=(400, 200)),
+    )
+    assert ev is None and hk is None
+
+    # 3) Mouse inside target Wuying window -> recorded with dual coordinates
+    ev, hk = flt.process(
+        RawHookEvent(kind="mouse", msg=WM_LBUTTONDOWN, mono_ns=start_ns + 30_000_000),
+        _probe(wuying_xy=(348 + 120, 116 + 240)),
+    )
+    assert ev is not None
+    assert ev.type == "mouse_down"
+    assert ev.button == "left"
+    assert ev.wuying_xy == (468, 356)
+    assert ev.game_xy == (120, 240)
+    assert ev.in_game is True
+
+    # 4) Paused state drops normal clicks/keys, but control hotkey still triggers
+    flt.paused = True
+    ev, hk = flt.process(
+        RawHookEvent(kind="mouse", msg=WM_LBUTTONUP, mono_ns=start_ns + 40_000_000),
+        _probe(wuying_xy=(348 + 120, 116 + 240)),
+    )
+    assert ev is None and hk is None
+
+    # Press Ctrl + Shift + F9 (pause toggle) even while paused and unfocused
+    _, hk1 = flt.process(
+        RawHookEvent(kind="key", msg=WM_KEYDOWN, mono_ns=start_ns + 50_000_000, vk=0xA2),
+        _probe(fg_hwnd=9999),
+    )
+    _, hk2 = flt.process(
+        RawHookEvent(kind="key", msg=WM_KEYDOWN, mono_ns=start_ns + 55_000_000, vk=0xA0),
+        _probe(fg_hwnd=9999),
+    )
+    ev3, hk3 = flt.process(
+        RawHookEvent(kind="key", msg=WM_KEYDOWN, mono_ns=start_ns + 60_000_000, vk=0x78),  # F9
+        _probe(fg_hwnd=9999),
+    )
+    assert hk1 is None and hk2 is None
+    assert ev3 is None and hk3 == "pause"
+
+
+def test_mouse_move_throttling_and_wheel_delta():
+    start_ns = 0
+    flt = HostEventFilter(
+        target_hwnd=1001,
+        start_mono_ns=start_ns,
+        get_game_roi=lambda: (0, 0, 1024, 768),
+        move_min_interval_ms=20,
+        move_min_dist_px=2,
+    )
+
+    e1, _ = flt.process(
+        RawHookEvent(kind="mouse", msg=WM_MOUSEMOVE, mono_ns=10_000_000),
+        _probe(wuying_xy=(100, 100)),
+    )
+    # Too soon (5ms later) -> dropped
+    e2, _ = flt.process(
+        RawHookEvent(kind="mouse", msg=WM_MOUSEMOVE, mono_ns=15_000_000),
+        _probe(wuying_xy=(120, 100)),
+    )
+    # After 25ms but only 1px move -> dropped
+    e3, _ = flt.process(
+        RawHookEvent(kind="mouse", msg=WM_MOUSEMOVE, mono_ns=35_000_000),
+        _probe(wuying_xy=(101, 100)),
+    )
+    # After 30ms and 10px move -> accepted
+    e4, _ = flt.process(
+        RawHookEvent(kind="mouse", msg=WM_MOUSEMOVE, mono_ns=40_000_000),
+        _probe(wuying_xy=(110, 100)),
+    )
+    assert e1 is not None and e2 is None and e3 is None and e4 is not None
+    assert flt.dropped_moves == 2
+
+    # Wheel scroll down (-120 in high word = 0xFF88 << 16)
+    e_wheel, _ = flt.process(
+        RawHookEvent(kind="mouse", msg=WM_MOUSEWHEEL, mono_ns=50_000_000, mouse_data=(0xFF88 << 16)),
+        _probe(wuying_xy=(110, 100)),
+    )
+    assert e_wheel is not None
+    assert e_wheel.type == "mouse_wheel"
+    assert e_wheel.delta == -1
+    assert vk_to_name(0x70) == "f1"
+    assert vk_to_name(0x09) == "tab"

@@ -1,0 +1,206 @@
+{
+  "properties": {
+    "step_idx": {
+      "title": "Step Idx",
+      "type": "integer"
+    },
+    "type": {
+      "enum": [
+        "click",
+        "double_click",
+        "drag",
+        "scroll",
+        "hotkey",
+        "key_press",
+        "bookmark",
+        "state"
+      ],
+      "title": "Type",
+      "type": "string"
+    },
+    "t_start_ms": {
+      "title": "T Start Ms",
+      "type": "integer"
+    },
+    "t_end_ms": {
+      "title": "T End Ms",
+      "type": "integer"
+    },
+    "duration_ms": {
+      "title": "Duration Ms",
+      "type": "integer"
+    },
+    "frame_start": {
+      "title": "Frame Start",
+      "type": "integer"
+    },
+    "frame_end": {
+      "title": "Frame End",
+      "type": "integer"
+    },
+    "button": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Button"
+    },
+    "game_xy": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Game Xy"
+    },
+    "end_game_xy": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "End Game Xy"
+    },
+    "wuying_xy": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Wuying Xy"
+    },
+    "in_game": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "In Game"
+    },
+    "key": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Key"
+    },
+    "keys": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Keys",
+      "type": "array"
+    },
+    "delta": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Delta"
+    },
+    "count": {
+      "default": 1,
+      "title": "Count",
+      "type": "integer"
+    },
+    "label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Label"
+    },
+    "event_seqs": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Event Seqs",
+      "type": "array"
+    },
+    "pre_keyframe": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pre Keyframe"
+    },
+    "post_keyframe": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Post Keyframe"
+    },
+    "summary": {
+      "default": "",
+      "title": "Summary",
+      "type": "string"
+    }
+  },
+  "required": [
+    "step_idx",
+    "type",
+    "t_start_ms",
+    "t_end_ms",
+    "duration_ms",
+    "frame_start",
+    "frame_end"
+  ],
+  "title": "StepRecord",
+  "type": "object"
+}

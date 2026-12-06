@@ -1,0 +1,38 @@
+{
+  "properties": {
+    "frame_idx": {
+      "title": "Frame Idx",
+      "type": "integer"
+    },
+    "t_ms": {
+      "title": "T Ms",
+      "type": "integer"
+    },
+    "wall_ts": {
+      "title": "Wall Ts",
+      "type": "number"
+    },
+    "roi": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Roi"
+    }
+  },
+  "required": [
+    "frame_idx",
+    "t_ms",
+    "wall_ts"
+  ],
+  "title": "FrameRecord",
+  "type": "object"
+}

@@ -1,0 +1,8 @@
+# Ignore raw recorded sessions and temporary exports
+sessions/
+*.mp4
+*.mkv
+__pycache__/
+*.pyc
+.pytest_cache/
+
