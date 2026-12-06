@@ -350,9 +350,12 @@ class SessionWriter:
                     frame_idx=item.frame_idx,
                     t_ms=item.t_ms,
                     wall_ts=item.wall_ts,
+                    captured_t_ms=item.captured_t_ms,
                     roi=list(item.roi) if item.roi is not None else None,
                 )
-                self._frames_fp.write(json.dumps(rec.model_dump(), ensure_ascii=False) + "\n")
+                self._frames_fp.write(
+                    json.dumps(rec.model_dump(exclude_none=True), ensure_ascii=False) + "\n"
+                )
                 self._stats.frame_count += 1
                 self._event_queue.put_nowait(("tick", item.t_ms))
             except Exception as exc:
@@ -366,7 +369,9 @@ class SessionWriter:
             self._pending_events.popleft()
             rec = head.record
             if head.post_due_t_ms is not None:
-                post_frame = self.ring_buffer.nearest(head.post_due_t_ms) or self.ring_buffer.latest()
+                post_frame = self.ring_buffer.nearest_at_or_after(
+                    head.post_due_t_ms, min_t_ms=rec.t_ms
+                )
                 post_rel = self._save_frame_dedup(post_frame)
                 if post_rel is not None:
                     rec = rec.model_copy(update={"post_keyframe": post_rel})

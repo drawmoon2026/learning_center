@@ -48,7 +48,14 @@ def test_loader_validate_iter_samples_and_security(tmp_path: Path):
     writer = SessionWriter(session_dir, meta, ring)
     img = np.full((240, 320, 3), 90, dtype=np.uint8)
     for i in range(4):
-        f = BufferedFrame(frame_idx=i, t_ms=i * 66, wall_ts=1700000000.0 + i, bgr=img, roi=(0, 0, 320, 240))
+        f = BufferedFrame(
+            frame_idx=i,
+            t_ms=i * 66,
+            wall_ts=1700000000.0 + i,
+            bgr=img,
+            roi=(0, 0, 320, 240),
+            captured_t_ms=max(0, i * 66 - 5),
+        )
         ring.push(f)
         writer.submit_frame(f)
 
@@ -74,10 +81,14 @@ def test_loader_validate_iter_samples_and_security(tmp_path: Path):
     assert cli_main(["validate", str(session_dir)]) == 0
 
     bundle = load_session(session_dir, require_steps_file=True)
+    assert bundle.frames[1].captured_t_ms == 61
     samples = list(bundle.iter_action_samples(include_types=("click",)))
     assert len(samples) == 1
     assert samples[0].pre_image is not None and samples[0].pre_image.is_file()
     assert samples[0].post_image is not None and samples[0].post_image.is_file()
+    assert samples[0].pre_t_ms == 66
+    assert samples[0].post_t_ms == 132
+    assert samples[0].post_t_ms >= samples[0].step.t_end_ms
 
     # Path traversal blocked
     with pytest.raises(ValueError, match="escapes session directory"):

@@ -6,6 +6,7 @@ sessions through this module rather than manually parsing JSONL files.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
@@ -20,15 +21,18 @@ from learning_center.schema import (
 )
 
 SCHEMAS_DIR = Path(__file__).resolve().parent / "schemas"
+_FRAME_KEYFRAME_RE = re.compile(r"(?:^|/)f_(\d+)\.(?:webp|png)$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
 class ActionSample:
-    """One semantic step paired with resolved pre/post keyframe paths (if present on disk)."""
+    """One semantic step paired with resolved pre/post keyframe paths and exact monotonic timestamps."""
 
     step: StepRecord
     pre_image: Optional[Path]
     post_image: Optional[Path]
+    pre_t_ms: Optional[int] = None
+    post_t_ms: Optional[int] = None
 
 
 @dataclass
@@ -52,10 +56,27 @@ class SessionBundle:
     frames: List[FrameRecord]
     events: List[InputEvent]
     steps: List[StepRecord]
+    _frame_t_ms_map: Dict[int, int] = field(init=False, repr=False, default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self._frame_t_ms_map = {f.frame_idx: f.t_ms for f in self.frames}
 
     @property
     def video_path(self) -> Path:
         return self.session_dir / "video.mp4"
+
+    def frame_t_ms(self, frame_idx: int) -> Optional[int]:
+        """Return the monotonic `t_ms` timestamp for a given `frame_idx`, or None."""
+        return self._frame_t_ms_map.get(int(frame_idx))
+
+    def keyframe_t_ms(self, rel_path: Optional[str]) -> Optional[int]:
+        """Return the monotonic `t_ms` for a `keyframes/f_<frame_idx>.<ext>` keyframe path."""
+        if not rel_path:
+            return None
+        m = _FRAME_KEYFRAME_RE.search(rel_path.replace("\\", "/"))
+        if not m:
+            return None
+        return self._frame_t_ms_map.get(int(m.group(1)))
 
     def resolve_asset(self, rel_path: Optional[str]) -> Optional[Path]:
         """Resolve a relative session asset path while blocking path traversal."""
@@ -72,15 +93,19 @@ class SessionBundle:
         *,
         include_types: Optional[Tuple[str, ...]] = None,
     ) -> Iterator[ActionSample]:
-        """Yield `(step, pre_image, post_image)` for questline analysis or dataset building."""
+        """Yield `(step, pre_image, post_image, pre_t_ms, post_t_ms)` for questline analysis or dataset building."""
         allowed = set(include_types) if include_types is not None else None
         for step in self.steps:
             if allowed is not None and step.type not in allowed:
                 continue
+            pre_img = self.resolve_asset(step.pre_keyframe)
+            post_img = self.resolve_asset(step.post_keyframe)
             yield ActionSample(
                 step=step,
-                pre_image=self.resolve_asset(step.pre_keyframe),
-                post_image=self.resolve_asset(step.post_keyframe),
+                pre_image=pre_img,
+                post_image=post_img,
+                pre_t_ms=self.keyframe_t_ms(step.pre_keyframe) if pre_img is not None else None,
+                post_t_ms=self.keyframe_t_ms(step.post_keyframe) if post_img is not None else None,
             )
 
 

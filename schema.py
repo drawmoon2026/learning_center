@@ -86,6 +86,7 @@ class FrameRecord(BaseModel):
     frame_idx: int
     t_ms: int
     wall_ts: float
+    captured_t_ms: Optional[int] = None
     roi: Optional[List[int]] = None
 
 

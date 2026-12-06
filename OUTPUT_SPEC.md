@@ -82,10 +82,10 @@
 
 ### 3.2 `frames.jsonl`（Schema: [frame_record.schema.json](schemas/frame_record.schema.json)）
 
-每行 1 帧，与 `video.mp4` 逐帧对应：
+每行 1 帧，与 `video.mp4` 逐帧对应（`captured_t_ms` 为 WGC 画面实际到达宿主机的单调毫秒时刻，便于区分静止复用帧与真实画面变化时刻）：
 
 ```json
-{"frame_idx": 0, "t_ms": 0, "wall_ts": 1796524200.123, "roi": [348, 116, 1024, 768]}
+{"frame_idx": 0, "t_ms": 0, "wall_ts": 1796524200.123, "captured_t_ms": 0, "roi": [348, 116, 1024, 768]}
 ```
 
 ### 3.3 `events.jsonl`（Schema: [input_event.schema.json](schemas/input_event.schema.json)）
@@ -142,9 +142,9 @@ assert report.ok, report.errors
 
 bundle = load_session("learning_center/sessions/20261206_103000_zhua_gui")
 
-# 1) 近期：提取 (动作前图, 动作, 动作后图) 供 AI / 人工拆解任务线
+# 1) 近期：提取 (动作前图, 动作, 动作后图) 及精确关键帧时间戳，供 AI / 人工拆解任务线
 for sample in bundle.iter_action_samples(include_types=("click", "double_click", "drag", "hotkey", "key_press")):
-    print(sample.step.step_idx, sample.step.summary, sample.pre_image, sample.post_image)
+    print(sample.step.step_idx, sample.step.summary, sample.pre_t_ms, sample.post_t_ms, sample.pre_image, sample.post_image)
 
 # 2) 后期：按 15 FPS -> 5 FPS (1:3) 对齐 biz_center 决策频率切行为学习序列
 sampled_frames = bundle.frames[::3]  # 5 FPS

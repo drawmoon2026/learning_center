@@ -219,3 +219,21 @@ def test_game_roi_tracker_uses_fast_local_search_without_full_scan(tmp_path):
     frame2[48:72, 60:84] = tpl
     roi2, conf2 = tracker.locate(frame2, allow_full_search=False)
     assert roi2 == (60, 98, 200, 150) and conf2 is not None and conf2 > 0.99
+
+
+def test_ring_buffer_causal_post_never_picks_earlier_frame():
+    """nearest_at_or_after must never select a frame earlier than the event timestamp."""
+    from learning_center.recorder.wuying_capture import BufferedFrame
+
+    buf = FrameRingBuffer(maxlen=10)
+    dummy = np.zeros((16, 16, 3), dtype=np.uint8)
+    buf.push(BufferedFrame(frame_idx=0, t_ms=100, wall_ts=1.0, bgr=dummy, roi=None, captured_t_ms=95))
+    buf.push(BufferedFrame(frame_idx=1, t_ms=200, wall_ts=1.1, bgr=dummy, roi=None, captured_t_ms=195))
+
+    # Event happened at t=500ms; only older frames exist -> must return None (no causal inversion)
+    assert buf.nearest_at_or_after(target_t_ms=850, min_t_ms=500) is None
+
+    # Once a frame at t=700ms arrives -> selects frame 2 (>= 500ms)
+    buf.push(BufferedFrame(frame_idx=2, t_ms=700, wall_ts=1.7, bgr=dummy, roi=None, captured_t_ms=690))
+    picked = buf.nearest_at_or_after(target_t_ms=850, min_t_ms=500)
+    assert picked is not None and picked.frame_idx == 2 and picked.captured_t_ms == 690

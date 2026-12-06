@@ -5,7 +5,7 @@ import bisect
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Set
+from typing import Dict, List, Optional, Set
 
 import cv2
 
@@ -48,10 +48,14 @@ def _pos_at_or_before(ts_list: List[int], target_t_ms: int) -> int:
     return max(0, min(len(ts_list) - 1, idx))
 
 
-def _pos_nearest(ts_list: List[int], target_t_ms: int) -> int:
-    idx = bisect.bisect_left(ts_list, target_t_ms)
-    if idx <= 0:
-        return 0
+def _pos_nearest_at_or_after(ts_list: List[int], target_t_ms: int, min_t_ms: int) -> Optional[int]:
+    """Return index of frame nearest to `target_t_ms` whose timestamp is >= `min_t_ms`, or None."""
+    lo = bisect.bisect_left(ts_list, min_t_ms)
+    if lo >= len(ts_list):
+        return None
+    idx = bisect.bisect_left(ts_list, target_t_ms, lo=lo)
+    if idx <= lo:
+        return lo
     if idx >= len(ts_list):
         return len(ts_list) - 1
     before = idx - 1
@@ -134,17 +138,21 @@ def backfill_session_keyframes(
                 needed_by_video_pos.setdefault(pre_pos, set()).add(pre_rel)
 
         if wants_post:
-            post_pos = _pos_nearest(ts_list, ev.t_ms + delay_ms)
-            canonical_post = f"keyframes/f_{frames[post_pos].frame_idx:06d}.{ext}"
-            if migrate_existing or not post_rel:
-                if post_rel != canonical_post:
-                    post_rel = canonical_post
-                    changed = True
-            referenced_rels.add(post_rel)
-            if (root / post_rel).is_file():
-                existing_count += 1
-            else:
-                needed_by_video_pos.setdefault(post_pos, set()).add(post_rel)
+            post_pos = _pos_nearest_at_or_after(ts_list, ev.t_ms + delay_ms, min_t_ms=ev.t_ms)
+            if post_pos is not None:
+                canonical_post = f"keyframes/f_{frames[post_pos].frame_idx:06d}.{ext}"
+                if migrate_existing or not post_rel:
+                    if post_rel != canonical_post:
+                        post_rel = canonical_post
+                        changed = True
+                referenced_rels.add(post_rel)
+                if (root / post_rel).is_file():
+                    existing_count += 1
+                else:
+                    needed_by_video_pos.setdefault(post_pos, set()).add(post_rel)
+            elif migrate_existing and post_rel is not None:
+                post_rel = None
+                changed = True
 
         if changed:
             updated_events += 1

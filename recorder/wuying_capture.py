@@ -41,6 +41,7 @@ class BufferedFrame:
     wall_ts: float
     bgr: np.ndarray
     roi: Optional[ROI]
+    captured_t_ms: Optional[int] = None
 
 
 class FrameRingBuffer:
@@ -72,6 +73,16 @@ class FrameRingBuffer:
             if candidates:
                 return candidates[-1]
             return self._buf[0]
+
+    def nearest_at_or_after(self, target_t_ms: int, min_t_ms: int) -> Optional[BufferedFrame]:
+        """Return frame nearest to `target_t_ms` whose timestamp is strictly >= `min_t_ms` (causal post-frame)."""
+        with self._lock:
+            if not self._buf:
+                return None
+            candidates = [f for f in self._buf if f.t_ms >= min_t_ms]
+            if not candidates:
+                return None
+            return min(candidates, key=lambda f: abs(f.t_ms - target_t_ms))
 
     def __len__(self) -> int:
         with self._lock:
@@ -411,6 +422,8 @@ class WuyingFrameCapture:
         self._last_stamp = None
         self._latest_raw: Optional[np.ndarray] = None
         self._latest_raw_ts: float = 0.0
+        self._latest_raw_t_ms: Optional[int] = None
+        self._min_raw_copy_interval_s: float = min(0.04, 0.6 / float(self.fps))
         self._latest_client_size: Tuple[int, int] = (
             int(window.get("width") or 0),
             int(window.get("height") or 0),
@@ -482,15 +495,21 @@ class WuyingFrameCapture:
                 return
             if self._last_stamp == frame.timespan:
                 return
+            now_mono = time.monotonic()
+            # Throttle 60Hz WGC callback copies to ~25Hz (1.5x+ sampler FPS) to cut CPU & memory bandwidth ~60%.
+            if self._latest_raw is not None and (now_mono - self._latest_raw_ts) < self._min_raw_copy_interval_s:
+                return
             self._last_stamp = frame.timespan
             crop = client_crop(self.hwnd, frame.width, frame.height)
             if not crop:
                 return
             x, y, w, h = crop
+            arrived_t_ms = self.t_ms()
             image = frame.frame_buffer[y : y + h, x : x + w, :3].copy()
             with self._lock:
                 self._latest_raw = image
-                self._latest_raw_ts = time.monotonic()
+                self._latest_raw_ts = now_mono
+                self._latest_raw_t_ms = arrived_t_ms
                 self._latest_client_size = (w, h)
 
         @cap.event
@@ -576,6 +595,7 @@ class WuyingFrameCapture:
             with self._lock:
                 raw = self._latest_raw
                 raw_ts = self._latest_raw_ts
+                raw_t_ms = self._latest_raw_t_ms
 
             if raw is None or (time.monotonic() - raw_ts > 3.0):
                 self._emit_window_state(False, "frame_stale")
@@ -613,6 +633,7 @@ class WuyingFrameCapture:
                 wall_ts=wall_ts,
                 bgr=out_bgr,
                 roi=current_roi,
+                captured_t_ms=raw_t_ms if raw_t_ms is not None else t_now_ms,
             )
             self.ring_buffer.push(buffered)
             if self._on_frame is not None:

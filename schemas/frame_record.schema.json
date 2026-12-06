@@ -12,6 +12,18 @@
       "title": "Wall Ts",
       "type": "number"
     },
+    "captured_t_ms": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Captured T Ms"
+    },
     "roi": {
       "anyOf": [
         {
