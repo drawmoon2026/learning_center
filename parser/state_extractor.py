@@ -470,8 +470,12 @@ def extract_quest_entries(
             continue
 
         if current is None:
-            # Top text before first detected green title (e.g. faded/OCR missed green)
-            if len(txt) <= 10 and not any(ch in txt for ch in ("。", "，", "、", "◆")):
+            # Only allow very top line (`bbox.y <= 22`) without digits/punctuation as fallback title
+            if (
+                ln.bbox[1] <= 22
+                and 2 <= len(txt) <= 8
+                and not any(ch.isdigit() or ch in ("。", "，", "、", "◆", "(", ")", "（", "）") for ch in txt)
+            ):
                 current = QuestEntry(title=txt, body="", links=[], bbox=[gx, gy, gw, gh])
                 entries.append(current)
             continue

@@ -7,6 +7,7 @@
 - 局部强约束规则：[AGENTS.md](AGENTS.md)
 - 架构与契约控制文档：[DESIGN.md](DESIGN.md)
 - 标准化输出契约（`schema_version = 1`）：[OUTPUT_SPEC.md](OUTPUT_SPEC.md)
+- 离线四层语义解析契约（`parser_schema_version = 1`）：[PARSER_SPEC.md](PARSER_SPEC.md)
 - 机器可读 JSON Schema：[schemas/](schemas/)
 
 ## 快速使用（在 HAF 工作区根目录执行）
@@ -25,6 +26,10 @@ python -m learning_center.recorder.cli validate learning_center/sessions/<sessio
 
 # 4. 离线重新生成 steps.jsonl 与可视化 timeline.html
 python -m learning_center.recorder.cli digest learning_center/sessions/<session_id>
+
+# 5. 离线运行四层语义解析（生成 <session_id>/parsed/ 下的 workflow.md、report.html 等）并校验
+python -m learning_center.recorder.cli parse learning_center/sessions/<session_id>
+python -m learning_center.recorder.cli validate-parsed learning_center/sessions/<session_id>
 ```
 
 默认热键：`Ctrl+Shift+F9` 暂停/继续 · `Ctrl+Shift+F8` 书签打点 · `Ctrl+Shift+F10` 安全停止并封口视频。

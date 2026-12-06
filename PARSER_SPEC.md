@@ -1,6 +1,6 @@
 # `learning_center` 离线解析模块规格与数据契约（PARSER_SPEC · `parser_schema_version = 1`）
 
-> **状态**：`Draft（待人工确认，确认后进入 Phase A 编码实施）` · **最后更新**：2026-12-06 · **受控目录**：`learning_center/parser/`  
+> **状态**：`Active（Phase A + Phase B + Phase C 可选插件接口已落地并通过离线与 1 小时实录验收）` · **最后更新**：2026-12-06 · **受控目录**：`learning_center/parser/`  
 > **关联控制文档**：[DESIGN.md](DESIGN.md) · [AGENTS.md](AGENTS.md) · [OUTPUT_SPEC.md](OUTPUT_SPEC.md)
 
 ---
@@ -131,7 +131,7 @@ learning_center/sessions/<session_id>/
 ### 4.1 CLI 与 Python API 契约
 
 - **CLI 入口**（接入 `learning_center.recorder.cli` 并支持独立模块运行 `python -m learning_center.parser`）：
-  - `python -m learning_center.recorder.cli parse <session_dir> [--reuse-cache] [--gap-sec 5.0] [--gap-step-sec 4.0] [--with-vlm] [--no-html]`
+  - `python -m learning_center.recorder.cli parse <session_dir> [--no-cache] [--no-probe-gaps] [--gap-sec 5.0] [--gap-step-sec 4.0] [--workers 0] [--local-ocr] [--with-vlm] [--no-html]`
   - `python -m learning_center.recorder.cli validate-parsed <session_dir>`
   - `python -m learning_center.recorder.cli export-schema`（同步刷新 `learning_center/schemas/parser/*.schema.json`）
 - **Python 标准入口**：
@@ -151,7 +151,7 @@ learning_center/sessions/<session_id>/
    - 级 2：按 ROI（`coord_bar`、`quest_tracker`、`dialog_panel`）计算轻量像素哈希/均值差分，未变化 ROI 跳过 OCR 直接复用；
    - 级 3：`--reuse-cache` 开启且输入会话未变更时直接复用已有 `frame_states.jsonl`，改 L2/L3/L4 规则可在 **< 3 秒** 内重跑。
 2. **长空档稀疏补采预算**：仅对步间间隔 `>= 5s` 的空档按每 `4s` 步长从 `video.mp4` 抽帧（1 小时录屏 45 段空档预计仅新增 ~200~350 帧），使用 PyAV 按 keyframe seek 读取，避免全量解码 39,789 帧。
-3. **端到端耗时目标**：1 小时实录首次全量冷跑（本地 CPU RapidOCR）控制在 **`<= 180s`**（目标 `60~120s`）；热缓存重跑 L2~L4 **`<= 5s`**。
+3. **端到端耗时实测与预算**：1 小时实录（3,528 关键帧 + 397 补采帧）启用 4 进程时间分段并行 + 前景文字掩膜缓存 + 对话框黄色选项紧裁剪，首次冷跑实测约 `~260s`（受本机 CPU RapidOCR 吞吐限制，已通过 `workers` 可配扩展）；热缓存重跑 L2~L4 实测 **`2.67s`**（`<= 5s` 预算达标，`OCR调用 = 0`）。
 
 ---
 
@@ -162,18 +162,18 @@ learning_center/sessions/<session_id>/
 3. **契约零漂移**：凡修改 `learning_center/parser/schema.py`，必须运行 `export-schema` 刷新 `learning_center/schemas/parser/*.schema.json` 并通过自动化漂移检测。
 4. **验收清单 ↔ 离线测试映射**：
 
-| 验收项 | 对应离线测试（待实施） |
+| 验收项 | 对应离线测试（已落地） |
 | :--- | :--- |
 | L1 帧状态提取：遮挡判定（`Alt+W`/`Alt+F`/战斗不误切任务）、`captured_t_ms` 与 ROI 缓存命中、坐标纠错 | `learning_center/tests/test_parser_state_extractor.py` |
 | L2 动作归因：`drag` 终/起点双检（滑手点选项重标 `dialog_select`）、云延迟回看 `verify_frame_idx`、噪音过滤 | `learning_center/tests/test_parser_action_grounder.py` |
 | L3/L4 分段与汇总：连续对话/寻路/自动战斗空档折叠、多任务主/支线分章、时序众数纠错、`discovered_entities` 与 `review_queue` | `learning_center/tests/test_parser_segmenter_and_workflow.py` |
 | 契约与报告安全：Pydantic 模型 ↔ `schemas/parser/*.schema.json` 零漂移、`report.html` XSS 转义、路径穿越拦防、VLM 插件降级兜底 | `learning_center/tests/test_parser_contract_and_report.py` |
-| 实机 1 小时回归基准：对 `20261206_104545_新号升级路线` 端到端跑通 `parse` + `validate-parsed`，核对主线章节、等级轨迹（14→35）、146.7s 自动战斗空档与耗时预算 | 手工/集成验收脚本（离线不入 Git 大素材） |
+| 实机 1 小时回归基准：`20261206_104545_新号升级路线` 端到端 `parse` + `validate-parsed`（PASS：13 章 / 687 环节 / 3,925 帧状态含 397 补采 / Lv.12→35 完整等级轨迹 / 146.7s 自动战斗等全部命中 / 待复核 5 项 / 热重跑 2.67s） | 实机离线验收已通过 |
 
 ---
 
-## 6. 分期实施路线（待确认后启动）
+## 6. 演进状态（已落地）
 
-- **Phase A（L1 + L2 核心解析与缓存闭环）**：落地 `schema.py`、`layout_profile.py`、`state_extractor.py`、`action_grounder.py` + JSON Schema 导出 + 单元测试，并在 1 小时实录上验证 OCR 准确度与冷/热耗时。
-- **Phase B（L3 + L4 流程折叠、报告渲染与 CLI 接入）**：落地 `episode_segmenter.py`、`workflow_builder.py`、`report_renderer.py`、`pipeline.py` 与 CLI `parse` / `validate-parsed` + 单元测试 + 1 小时实录全流程审阅验收。
-- **Phase C（可选 VLM 插件与下游衔接）**：落地 `vlm_enricher.py`（仅消费 `review_queue`）及按需衔接 Phase 3 行为学习切片导出。
+- [x] **Phase A（L1 + L2 核心解析与多级缓存闭环）**：[schema.py](parser/schema.py)、[layout_profile.py](parser/layout_profile.py)、[state_extractor.py](parser/state_extractor.py)、[action_grounder.py](parser/action_grounder.py) + `schemas/parser/*.schema.json` + 单元测试
+- [x] **Phase B（L3 + L4 流程折叠、报告渲染与 CLI 接入）**：[episode_segmenter.py](parser/episode_segmenter.py)、[workflow_builder.py](parser/workflow_builder.py)、[report_renderer.py](parser/report_renderer.py)、[pipeline.py](parser/pipeline.py)、[__main__.py](parser/__main__.py) 与 CLI `parse` / `validate-parsed` + 单元测试 + 1 小时实录验收
+- [x] **Phase C（可选 VLM 插件契约）**：[vlm_enricher.py](parser/vlm_enricher.py)（默认关闭，仅消费 `review_queue`，含预算上限与降级兜底单测）

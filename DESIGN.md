@@ -1,6 +1,6 @@
 # 学习与示教素材中心（`learning_center`）控制文档（DESIGN.md）
 
-> **状态**：`Active（Phase 1 + Phase 2 已落地并通过离线验收）` · **最后更新**：2026-12-06 · **受控目录**：`learning_center/`
+> **状态**：`Active（Phase 1 + Phase 2 + Phase 2.5 离线语义解析已落地并通过验收）` · **最后更新**：2026-12-06 · **受控目录**：`learning_center/`
 
 ## 1. 定位与非目标（Scope & Non-Goals）
 
@@ -27,7 +27,7 @@ D:\project\HAF\learning_center\
 ├── AGENTS.md                     # AGY Layer 1：模块级强约束规则
 ├── DESIGN.md                     # AGY Layer 3：本控制文档（唯一契约真相源）
 ├── OUTPUT_SPEC.md                # 标准化录制输出契约（schema_version = 1）
-├── PARSER_SPEC.md                # 离线解析模块规格与四层产物契约（parser_schema_version = 1，Planned）
+├── PARSER_SPEC.md                # 离线解析模块规格与四层产物契约（parser_schema_version = 1）
 ├── .gitignore                    # 忽略 sessions/ 与临时导出产物
 ├── schema.py                     # SessionMeta / FrameRecord / InputEvent / StepRecord 模型与版本常量
 ├── loader.py                     # 下游统一读取/校验/JSON Schema 导出 API
@@ -36,12 +36,12 @@ D:\project\HAF\learning_center\
 │   ├── wuying_capture.py         # 宿主机 WGC 抓帧 + 游戏 1024x768 ROI 自动锚定与环形缓冲
 │   ├── host_input_hook.py        # 宿主机非阻塞键鼠 Hook + 窗口归属过滤 + 坐标双映射
 │   ├── session_writer.py         # 异步落盘（PyAV H.264 MP4 + JSONL + 动作前后 WebP/PNG 关键帧）
-│   └── cli.py                    # 命令行：list-windows / record / digest / validate / parse(Planned) / export-schema
+│   └── cli.py                    # 命令行：list-windows / record / digest / validate / parse / validate-parsed / export-schema
 ├── postprocess/
 │   ├── action_aggregator.py      # 原始键鼠流 → 高层步骤（click/double_click/drag/hotkey/scroll）
 │   ├── keyframe_backfill.py      # 离线关键帧补齐与 WebP 迁移工具
 │   └── timeline_report.py        # 生成 steps.jsonl 与离线 timeline.html（带点击标点与前后帧对照）
-├── parser/                       # [Planned] 离线四层语义解析模块（契约见 PARSER_SPEC.md）
+├── parser/                       # 离线四层语义解析模块（契约见 PARSER_SPEC.md）
 ├── sessions/                     # 原始录制会话目录（.gitignore，解析产物归口 <session_id>/parsed/）
 └── tests/                        # 离线单元测试（坐标映射、过滤、聚合、输出契约、解析流水线）
 ```
@@ -54,8 +54,8 @@ D:\project\HAF\learning_center\
 - `python -m learning_center.recorder.cli record --window "<标题>" --task "<任务线标签>" [--crop game|wuying] [--fps 15] [--note "..."]`：启动同步录制。
 - `python -m learning_center.recorder.cli digest <session_dir>`：离线生成 `steps.jsonl` 与可视化 `timeline.html`。
 - `python -m learning_center.recorder.cli validate <session_dir>`：按 [OUTPUT_SPEC.md](OUTPUT_SPEC.md) 校验会话完整性。
-- `python -m learning_center.recorder.cli export-schema`：将 [schema.py](schema.py) 导出为 `schemas/*.schema.json`。
-- *[Planned — 见 [PARSER_SPEC.md](PARSER_SPEC.md)]* `python -m learning_center.recorder.cli parse <session_dir>` / `validate-parsed <session_dir>`：离线运行四层语义解析流水线并在 `<session_dir>/parsed/` 下产出 `frame_states.jsonl`、`enriched_steps.jsonl`、`episodes.jsonl`、`workflow.json`、`workflow.md` 与折叠式 `report.html`。
+- `python -m learning_center.recorder.cli export-schema`：将 [schema.py](schema.py) 与 [parser/schema.py](parser/schema.py) 导出为 `schemas/` 及 `schemas/parser/` 下的 JSON Schema。
+- `python -m learning_center.recorder.cli parse <session_dir>`（或 `python -m learning_center.parser <session_dir>`）与 `validate-parsed <session_dir>`：离线运行四层语义解析流水线并在 `<session_dir>/parsed/` 下产出 `frame_states.jsonl`、`enriched_steps.jsonl`、`episodes.jsonl`、`workflow.json`、`workflow.md` 与折叠式 `report.html`（完整契约见 [PARSER_SPEC.md](PARSER_SPEC.md)）。
 - Python 下游标准入口：[loader.py](loader.py)（`load_session`、`validate_session`、`SessionBundle.iter_action_samples`）。
 - 录制热键（默认，可配置）：`Ctrl+Shift+F9` 暂停/继续（输入敏感信息时用）、`Ctrl+Shift+F8` 插入章节书签 `bookmark`、`Ctrl+Shift+F10` 安全停止并封口视频。
 
@@ -98,6 +98,7 @@ D:\project\HAF\learning_center\
 | 模拟帧流 + 事件流端到端写出完整 session（`meta.json`、`video.mp4` 可读、`frames.jsonl`、`events.jsonl`、`keyframes/*.png`）及中断封口 | `learning_center/tests/test_session_writer.py` |
 | 离线 `digest` 生成 `steps.jsonl` 与可独立打开的 `timeline.html` | `learning_center/tests/test_timeline_report.py` |
 | 输出标准契约：`loader.py` 读取/校验/防路径穿越、`schemas/*.schema.json` 与 `schema.py` 零漂移 | `learning_center/tests/test_output_spec_and_loader.py` |
+| 离线四层语义解析（L1 帧状态与缓存、L2 动作归因/假拖拽/延时复核、L3/L4 环节折叠与多任务分章、JSON Schema 零漂移、HTML XSS 与 VLM 降级） | `learning_center/tests/test_parser_state_extractor.py`、`test_parser_action_grounder.py`、`test_parser_segmenter_and_workflow.py`、`test_parser_contract_and_report.py` |
 | AGY 四层治理门禁（Rules 预算、Skill Frontmatter、Registry 登记、Hook 拦防与语法校验） | `tests/test_agy_governance.py` |
 
 ## 6. 演进状态（已落地 vs 待实施）
@@ -107,9 +108,6 @@ D:\project\HAF\learning_center\
   - [x] Phase 2（任务线拆解工具）：[action_aggregator.py](postprocess/action_aggregator.py)、[timeline_report.py](postprocess/timeline_report.py)（`steps.jsonl` + 带点击标注的离线 `timeline.html`）+ 离线测试（`test_action_aggregator.py`、`test_timeline_report.py`）
   - [x] 输出标准与 AGY 四层治理落地：[OUTPUT_SPEC.md](OUTPUT_SPEC.md)、[loader.py](loader.py)、[schemas/](schemas/)、[AGENTS.md](AGENTS.md)、`.agents/skills/learning-center/SKILL.md`、`governance_registry.json` 与 `guard.py` 门禁接入 + 离线测试（`test_output_spec_and_loader.py`、`tests/test_agy_governance.py`）
   - [x] 实机 1 小时新号任务线首录验收 + 性能/体验优化：局部小窗锚点快检（稳态 15 FPS）、WGC 回调拷贝门控 + `captured_t_ms` 真实到达时间戳、默认高清 WebP `q=90` + 按帧号去重、`post` 关键帧严格因果防倒挂、拖拽阈值调优（`>=28px` 且 `>=120ms`）、`timeline.html` 分页与步骤跳转、`ActionSample.pre_t_ms/post_t_ms` 与离线关键帧补齐迁移（[keyframe_backfill.py](postprocess/keyframe_backfill.py)）
+  - [x] Phase 2.5（离线语义解析模块 `learning_center/parser/`，规格见 [PARSER_SPEC.md](PARSER_SPEC.md)）：[schema.py](parser/schema.py)、[layout_profile.py](parser/layout_profile.py)、[state_extractor.py](parser/state_extractor.py)、[action_grounder.py](parser/action_grounder.py)、[episode_segmenter.py](parser/episode_segmenter.py)、[workflow_builder.py](parser/workflow_builder.py)、[vlm_enricher.py](parser/vlm_enricher.py)、[report_renderer.py](parser/report_renderer.py)、[pipeline.py](parser/pipeline.py)、[__main__.py](parser/__main__.py) + `schemas/parser/` + 4 组离线单元测试 + 1 小时实录端到端验收（`validate-parsed` PASS，热缓存重跑 `2.67s`）
 - **待确认 / 待实施（Planned — 未落地前禁止当作现存接口调用）**：
-  - [ ] Phase 2.5（离线语义解析模块 `learning_center/parser/`，规格草案见 [PARSER_SPEC.md](PARSER_SPEC.md)）：
-    - Phase A：L1 帧状态观测与多级缓存（`captured_t_ms` + ROI 哈希 + 空档视频补采）+ L2 动作落点归因（`drag` 终/起点双检、延时复核、噪音过滤）
-    - Phase B：L3 8 类流程环节折叠与时序众数纠错 + L4 多任务主/支线分章、`workflow.json`/`workflow.md`/折叠 `report.html` 与 CLI `parse` 接入
-    - Phase C：可选 `vlm_enricher` 插件接口（默认关闭，仅消费 `review_queue`）
   - [ ] Phase 3（后期行为学习导出，按需推进）：基于已录 session 与解析分段导出 `(obs_frames, action_chunk)` 标准训练数据集，支持切分训练/验证集与过滤空闲段

@@ -137,13 +137,28 @@ def build_workflow_report(
     updated_eps = [ep.model_copy() for ep in episodes]
     level_milestones = _extract_level_milestones(frame_states)
 
-    # Smooth single-episode chapter blips (e.g. A -> B(short <5s) -> A)
-    for i in range(1, len(updated_eps) - 1):
-        prev_q = updated_eps[i - 1].active_quest
-        cur_q = updated_eps[i].active_quest
-        next_q = updated_eps[i + 1].active_quest
-        if prev_q and prev_q == next_q and cur_q != prev_q and updated_eps[i].duration_ms < 5000:
-            updated_eps[i].active_quest = prev_q
+    # Smooth short chapter blips flanked by the same chapter (e.g. A -> B(brief OCR flicker) -> A)
+    changed = True
+    while changed:
+        changed = False
+        # Build contiguous runs first
+        runs: List[List[int]] = []
+        for i, ep in enumerate(updated_eps):
+            q = ep.active_quest or "未标注任务段"
+            if not runs or (updated_eps[runs[-1][0]].active_quest or "未标注任务段") != q:
+                runs.append([i])
+            else:
+                runs[-1].append(i)
+        for r_idx in range(1, len(runs) - 1):
+            prev_q = updated_eps[runs[r_idx - 1][0]].active_quest
+            next_q = updated_eps[runs[r_idx + 1][0]].active_quest
+            run_indices = runs[r_idx]
+            run_dur = updated_eps[run_indices[-1]].t_end_ms - updated_eps[run_indices[0]].t_start_ms
+            if prev_q and prev_q == next_q and len(run_indices) <= 3 and run_dur < 25_000:
+                for idx_ep in run_indices:
+                    updated_eps[idx_ep].active_quest = prev_q
+                changed = True
+                break
 
     # Group contiguous episodes with the same `active_quest` into chapters
     chapters: List[ChapterRecord] = []

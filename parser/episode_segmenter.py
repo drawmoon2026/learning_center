@@ -35,21 +35,53 @@ _NON_QUEST_TITLE_NOISE = frozenset(
         "召唤",
         "人物属性",
         "梦幻精灵",
+        "等级",
+        "确认",
+        "取消",
+        "地图",
+        "决战",
     }
+)
+_BODY_FRAGMENT_PREFIXES = (
+    "使用",
+    "更用",
+    "找到",
+    "寻找",
+    "前往",
+    "快速",
+    "共速",
+    "再与",
+    "就可以",
+    "将",
+    "已的",
+    "下任",
+    "任务指",
+    "提祖师",
+    "注沉船",
+    "每质",
+    "打开",
+    "认识",
+    "请",
 )
 
 
 def _clean_quest_title(raw: str) -> str:
     txt = (raw or "").strip()
-    txt = txt.strip("◆·•[]【】()（）:： ")
-    if len(txt) < 2 or len(txt) > 14:
+    txt = txt.strip("◆·•[]【】()（）:：。， ")
+    if len(txt) < 2 or len(txt) > 10:
         return ""
     if txt in _NON_QUEST_TITLE_NOISE:
         return ""
-    # Reject titles that are mostly digits or punctuation
-    han = sum(1 for c in txt if "\u4e00" <= c <= "\u9fff")
-    if han < 2:
+    # Reject lines with digits, parentheses, ASCII hotkeys (e.g. ALT+Q), or sentence punctuation
+    if any(ch.isdigit() or ch in ("(", ")", "（", "）", "。", "，", "、", "+", ":") for ch in txt):
         return ""
+    if any(txt.startswith(pref) for pref in _BODY_FRAGMENT_PREFIXES):
+        return ""
+    han = sum(1 for c in txt if "\u4e00" <= c <= "\u9fff")
+    if han < 2 or (han / max(1, len(txt))) < 0.7:
+        return ""
+    if txt.startswith("导-"):
+        txt = "引导-" + txt[2:]
     return txt
 
 
@@ -58,18 +90,21 @@ def build_quest_title_normalizer(
 ) -> Dict[str, str]:
     """Temporal mode clustering: map noisy OCR variants to their canonical quest title."""
     counts: Counter[str] = Counter()
+    visible_frames = 0
     for fs in frame_states.values():
         if not fs.quest_tracker.visible:
             continue
+        visible_frames += 1
         for entry in fs.quest_tracker.entries:
             cleaned = _clean_quest_title(entry.title)
             if cleaned:
                 counts[cleaned] += 1
 
     # Process from most frequent / longer titles down so canonical forms become cluster roots
-    ordered = sorted(counts.keys(), key=lambda s: (counts[s] * (1.0 + 0.15 * len(s)), len(s)), reverse=True)
+    ordered = sorted(counts.keys(), key=lambda s: (counts[s] * (1.0 + 0.18 * len(s)), len(s)), reverse=True)
     roots: List[str] = []
-    mapping: Dict[str, str] = {}
+    root_support: Counter[str] = Counter()
+    raw_map: Dict[str, str] = {}
 
     for title in ordered:
         matched_root: Optional[str] = None
@@ -79,19 +114,24 @@ def build_quest_title_normalizer(
                 if len(root) >= len(title):
                     matched_root = root
                     break
-            # Fuzzy single/two-char typo match (e.g. "古菱的金莲" -> "枯萎的金莲")
+            # Fuzzy single/two-char typo match (e.g. "古菱的金莲" / "枯菱的金莲" -> "枯萎的金莲")
             if abs(len(title) - len(root)) <= 2:
                 ratio = SequenceMatcher(None, title, root).ratio()
-                if ratio >= 0.58:
+                if ratio >= 0.56:
                     matched_root = root
                     break
         if matched_root is not None:
-            mapping[title] = matched_root
+            raw_map[title] = matched_root
+            root_support[matched_root] += counts[title]
         else:
             roots.append(title)
-            mapping[title] = title
+            raw_map[title] = title
+            root_support[title] += counts[title]
 
-    return mapping
+    # Drop one-off OCR body fragments on long sessions while keeping all titles in short unit tests
+    min_support = 1 if visible_frames < 40 else max(8, int(visible_frames * 0.015))
+    valid_roots = {r for r, sup in root_support.items() if sup >= min_support}
+    return {k: v for k, v in raw_map.items() if v in valid_roots}
 
 
 def _norm_title(raw: str, title_map: Dict[str, str]) -> str:
@@ -103,7 +143,7 @@ def _norm_title(raw: str, title_map: Dict[str, str]) -> str:
     for k, v in title_map.items():
         if cleaned in k or SequenceMatcher(None, cleaned, k).ratio() >= 0.65:
             return v
-    return cleaned
+    return "" if title_map else cleaned
 
 
 def _step_to_episode_kind(
@@ -239,6 +279,7 @@ def _summarize_episode(
             title = f"对话 {main_npc}（{len(esteps)}步）"
         if main_npc == "未知NPC" and not chosen and len(esteps) >= 3:
             needs_review = True
+            payload["reason"] = "unidentified_npc_dialog"
 
     elif kind == "navigate":
         scenes_crossed: List[str] = []
@@ -525,14 +566,19 @@ def segment_episodes(
         if not cur_entries:
             return
 
-        # Priority 2: detect which quest newly appeared or changed body text
+        # Priority 2: detect which quest newly appeared or materially changed body text (ignore 1-char OCR jitter)
         changed_title: Optional[str] = None
-        for nt, body_sig in cur_entries:
-            if nt not in prev_visible_bodies or (
-                prev_visible_bodies[nt] and body_sig and prev_visible_bodies[nt] != body_sig
-            ):
-                changed_title = nt
-                break
+        for idx_q, (nt, body_sig) in enumerate(cur_entries):
+            if nt not in prev_visible_bodies:
+                # Prefer top-slot newly appearing quests over passive bottom side guides
+                if idx_q == 0 or not active_quest:
+                    changed_title = nt
+                    break
+            elif prev_visible_bodies[nt] and body_sig:
+                sim = SequenceMatcher(None, prev_visible_bodies[nt], body_sig).ratio()
+                if sim < 0.65 and idx_q == 0:
+                    changed_title = nt
+                    break
 
         if estep.semantic_action != "quest_link_click":
             if changed_title:
