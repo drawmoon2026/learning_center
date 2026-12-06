@@ -15,7 +15,7 @@
 
 | 维度 | 允许 | 禁止 |
 | :--- | :--- | :--- |
-| 目录归属 | 独立根目录 `learning_center/`（源码 `recorder/`、`postprocess/`、`tests/`；素材落盘 `sessions/` 并入 `.gitignore`） | 禁止写入 `biz_center/`，禁止把大体积原始视频/截图提交到 Git |
+| 目录归属 | 独立根目录 `learning_center/`（源码 `recorder/`、`postprocess/`、`parser/`、`tests/`；素材落盘 `sessions/` 并入 `.gitignore`） | 禁止写入 `biz_center/`，禁止把大体积原始视频/截图提交到 Git |
 | 无影窗口与锚点复用 | 只读复用 `rdp_center.core.wuying` 的窗口枚举/DPI 客户区裁剪工具及 `rdp_center.core.window_calibrator.locate_anchor` 与 `mhxy_title_icon.png` 锚点 | 禁止依赖 `:8800` 服务必须启动；禁止修改 `rdp_center` 传输/输入逻辑 |
 | 键鼠监听 | 宿主机原生 `ctypes` 低级 Hook（`WH_MOUSE_LL` / `WH_KEYBOARD_LL`），严格过滤仅落入目标无影窗口的事件 | 禁止在 Hook 回调内做磁盘 I/O 或图像编码；禁止记录其他宿主软件的键鼠输入 |
 | 数据格式 | 统一单调时钟 `t_ms` + 统一 `1024×768` 游戏客户区坐标系，产出 `meta.json`、`video.mp4`、`frames.jsonl`、`events.jsonl`、`keyframes/` | 禁止保存未校准原始桌面绝对坐标而丢失窗口/ROI 映射关系 |
@@ -26,21 +26,24 @@
 D:\project\HAF\learning_center\
 ├── AGENTS.md                     # AGY Layer 1：模块级强约束规则
 ├── DESIGN.md                     # AGY Layer 3：本控制文档（唯一契约真相源）
-├── OUTPUT_SPEC.md                # 标准化输出数据契约（schema_version = 1）
+├── OUTPUT_SPEC.md                # 标准化录制输出契约（schema_version = 1）
+├── PARSER_SPEC.md                # 离线解析模块规格与四层产物契约（parser_schema_version = 1，Planned）
 ├── .gitignore                    # 忽略 sessions/ 与临时导出产物
 ├── schema.py                     # SessionMeta / FrameRecord / InputEvent / StepRecord 模型与版本常量
 ├── loader.py                     # 下游统一读取/校验/JSON Schema 导出 API
-├── schemas/                      # 机器可读 JSON Schema（由 schema.py 自动导出）
+├── schemas/                      # 机器可读 JSON Schema（含 parser/ 子目录，均由模型自动导出）
 ├── recorder/
 │   ├── wuying_capture.py         # 宿主机 WGC 抓帧 + 游戏 1024x768 ROI 自动锚定与环形缓冲
 │   ├── host_input_hook.py        # 宿主机非阻塞键鼠 Hook + 窗口归属过滤 + 坐标双映射
-│   ├── session_writer.py         # 异步落盘（PyAV H.264 MP4 + JSONL + 动作前后无损 PNG）
-│   └── cli.py                    # 命令行：list-windows / record / digest / validate / export-schema
+│   ├── session_writer.py         # 异步落盘（PyAV H.264 MP4 + JSONL + 动作前后 WebP/PNG 关键帧）
+│   └── cli.py                    # 命令行：list-windows / record / digest / validate / parse(Planned) / export-schema
 ├── postprocess/
 │   ├── action_aggregator.py      # 原始键鼠流 → 高层步骤（click/double_click/drag/hotkey/scroll）
+│   ├── keyframe_backfill.py      # 离线关键帧补齐与 WebP 迁移工具
 │   └── timeline_report.py        # 生成 steps.jsonl 与离线 timeline.html（带点击标点与前后帧对照）
-├── sessions/                     # 原始录制会话目录（.gitignore）
-└── tests/                        # 离线单元测试（坐标映射、过滤、聚合、输出契约、会话完整性）
+├── parser/                       # [Planned] 离线四层语义解析模块（契约见 PARSER_SPEC.md）
+├── sessions/                     # 原始录制会话目录（.gitignore，解析产物归口 <session_id>/parsed/）
+└── tests/                        # 离线单元测试（坐标映射、过滤、聚合、输出契约、解析流水线）
 ```
 
 ## 3. 接口、数据与性能契约
@@ -52,6 +55,7 @@ D:\project\HAF\learning_center\
 - `python -m learning_center.recorder.cli digest <session_dir>`：离线生成 `steps.jsonl` 与可视化 `timeline.html`。
 - `python -m learning_center.recorder.cli validate <session_dir>`：按 [OUTPUT_SPEC.md](OUTPUT_SPEC.md) 校验会话完整性。
 - `python -m learning_center.recorder.cli export-schema`：将 [schema.py](schema.py) 导出为 `schemas/*.schema.json`。
+- *[Planned — 见 [PARSER_SPEC.md](PARSER_SPEC.md)]* `python -m learning_center.recorder.cli parse <session_dir>` / `validate-parsed <session_dir>`：离线运行四层语义解析流水线并在 `<session_dir>/parsed/` 下产出 `frame_states.jsonl`、`enriched_steps.jsonl`、`episodes.jsonl`、`workflow.json`、`workflow.md` 与折叠式 `report.html`。
 - Python 下游标准入口：[loader.py](loader.py)（`load_session`、`validate_session`、`SessionBundle.iter_action_samples`）。
 - 录制热键（默认，可配置）：`Ctrl+Shift+F9` 暂停/继续（输入敏感信息时用）、`Ctrl+Shift+F8` 插入章节书签 `bookmark`、`Ctrl+Shift+F10` 安全停止并封口视频。
 
@@ -104,4 +108,8 @@ D:\project\HAF\learning_center\
   - [x] 输出标准与 AGY 四层治理落地：[OUTPUT_SPEC.md](OUTPUT_SPEC.md)、[loader.py](loader.py)、[schemas/](schemas/)、[AGENTS.md](AGENTS.md)、`.agents/skills/learning-center/SKILL.md`、`governance_registry.json` 与 `guard.py` 门禁接入 + 离线测试（`test_output_spec_and_loader.py`、`tests/test_agy_governance.py`）
   - [x] 实机 1 小时新号任务线首录验收 + 性能/体验优化：局部小窗锚点快检（稳态 15 FPS）、WGC 回调拷贝门控 + `captured_t_ms` 真实到达时间戳、默认高清 WebP `q=90` + 按帧号去重、`post` 关键帧严格因果防倒挂、拖拽阈值调优（`>=28px` 且 `>=120ms`）、`timeline.html` 分页与步骤跳转、`ActionSample.pre_t_ms/post_t_ms` 与离线关键帧补齐迁移（[keyframe_backfill.py](postprocess/keyframe_backfill.py)）
 - **待确认 / 待实施（Planned — 未落地前禁止当作现存接口调用）**：
-  - [ ] Phase 3（后期行为学习导出，按需推进）：基于已录 session 导出 `(obs_frames, action_chunk)` 标准训练数据集，支持切分训练/验证集与过滤空闲段
+  - [ ] Phase 2.5（离线语义解析模块 `learning_center/parser/`，规格草案见 [PARSER_SPEC.md](PARSER_SPEC.md)）：
+    - Phase A：L1 帧状态观测与多级缓存（`captured_t_ms` + ROI 哈希 + 空档视频补采）+ L2 动作落点归因（`drag` 终/起点双检、延时复核、噪音过滤）
+    - Phase B：L3 8 类流程环节折叠与时序众数纠错 + L4 多任务主/支线分章、`workflow.json`/`workflow.md`/折叠 `report.html` 与 CLI `parse` 接入
+    - Phase C：可选 `vlm_enricher` 插件接口（默认关闭，仅消费 `review_queue`）
+  - [ ] Phase 3（后期行为学习导出，按需推进）：基于已录 session 与解析分段导出 `(obs_frames, action_chunk)` 标准训练数据集，支持切分训练/验证集与过滤空闲段
