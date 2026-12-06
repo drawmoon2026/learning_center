@@ -16,7 +16,11 @@ from learning_center.recorder.host_input_hook import (
     map_wuying_to_game,
     vk_to_name,
 )
-from learning_center.recorder.wuying_capture import crop_bgr_with_padding
+from learning_center.recorder.wuying_capture import (
+    FrameRingBuffer,
+    WuyingFrameCapture,
+    crop_bgr_with_padding,
+)
 
 
 def _probe(
@@ -174,3 +178,14 @@ def test_mouse_move_throttling_and_wheel_delta():
     assert e_wheel.delta == -1
     assert vk_to_name(0x70) == "f1"
     assert vk_to_name(0x09) == "tab"
+
+
+def test_wuying_capture_preserves_empty_ring_buffer_instance():
+    """Regression: empty FrameRingBuffer has len==0 (falsy); must not be replaced by a new buffer."""
+    shared_ring = FrameRingBuffer(maxlen=16)
+    assert len(shared_ring) == 0
+    cap = WuyingFrameCapture(
+        {"hwnd": 1234, "pid": 5678, "title": "黄金款Plus", "width": 1920, "height": 1009},
+        ring_buffer=shared_ring,
+    )
+    assert cap.ring_buffer is shared_ring

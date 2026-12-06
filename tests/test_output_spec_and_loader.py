@@ -89,3 +89,8 @@ def test_loader_validate_iter_samples_and_security(tmp_path: Path):
     assert not bad_report.ok
     assert any("引用的关键帧缺失" in err for err in bad_report.errors)
     assert cli_main(["validate", "--skip-video", str(session_dir)]) == 1
+
+    # Backfill recovers the missing keyframe directly from video.mp4 and passes validation again
+    assert cli_main(["backfill-keyframes", str(session_dir)]) == 0
+    recovered = validate_session(session_dir)
+    assert recovered.ok, f"Expected backfill to recover session, got: {recovered.errors}"

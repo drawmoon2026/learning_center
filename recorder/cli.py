@@ -120,7 +120,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         on_window_state=on_window_state,
     )
 
-    video_size, init_roi, init_conf = capture.start(wait_timeout_s=6.0)
+    video_size, init_roi, init_conf = capture.start(wait_timeout_s=6.0, start_sampler=False)
     session_id, session_dir = make_session_dir(Path(args.out_dir), args.task)
     meta = SessionMeta(
         session_id=session_id,
@@ -139,6 +139,7 @@ def cmd_record(args: argparse.Namespace) -> int:
     )
     writer = SessionWriter(session_dir, meta, ring_buffer)
     writer_holder[0] = writer
+    capture.start_sampling()
 
     event_filter = HostEventFilter(
         target_hwnd=int(window["hwnd"]),
@@ -250,6 +251,18 @@ def cmd_export_schema(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_backfill_keyframes(args: argparse.Namespace) -> int:
+    from learning_center.postprocess.keyframe_backfill import backfill_session_keyframes
+
+    session_dir = Path(args.session_dir).resolve()
+    res = backfill_session_keyframes(session_dir, rebuild_digest=not args.no_digest)
+    print(
+        f"关键帧补齐完成: 新写入={res.written_keyframes} | 已存在={res.existing_keyframes} | "
+        f"补全事件引用={res.updated_events} | 扫描视频帧={res.total_video_frames_scanned}"
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m learning_center.recorder.cli",
@@ -284,6 +297,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_sch = sub.add_parser("export-schema", help="导出 Pydantic JSON Schema 至 schemas/ 目录")
     p_sch.add_argument("--out", default="", help="输出目录（默认 learning_center/schemas）")
     p_sch.set_defaults(func=cmd_export_schema)
+
+    p_bf = sub.add_parser("backfill-keyframes", help="从 video.mp4 离线补齐缺失的 pre/post 关键帧并重建时间轴")
+    p_bf.add_argument("session_dir", help="会话目录路径")
+    p_bf.add_argument("--no-digest", action="store_true", help="补齐后不重新生成 steps.jsonl 和 timeline.html")
+    p_bf.set_defaults(func=cmd_backfill_keyframes)
 
     return parser
 

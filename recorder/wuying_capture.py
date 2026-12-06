@@ -315,10 +315,12 @@ class WuyingFrameCapture:
         self.title = str(window["title"])
         self.crop_mode: CropMode = crop_mode
         self.fps = max(1, int(fps))
-        self.roi_tracker = roi_tracker or GameRoiTracker(
-            fallback_roi=load_fallback_roi_from_machines(self.title)
+        self.roi_tracker = (
+            roi_tracker
+            if roi_tracker is not None
+            else GameRoiTracker(fallback_roi=load_fallback_roi_from_machines(self.title))
         )
-        self.ring_buffer = ring_buffer or FrameRingBuffer()
+        self.ring_buffer = ring_buffer if ring_buffer is not None else FrameRingBuffer()
         self.start_mono_ns = start_mono_ns if start_mono_ns is not None else time.monotonic_ns()
         self._on_frame = on_frame
         self._on_roi_changed = on_roi_changed
@@ -374,8 +376,13 @@ class WuyingFrameCapture:
             and gui.GetWindowText(self.hwnd) == self.title
         )
 
-    def start(self, *, wait_timeout_s: float = 5.0) -> Tuple[Tuple[int, int], Optional[ROI], Optional[float]]:
-        """Start WGC capture, wait for the first clean frame, locate initial game ROI, then start FPS sampler."""
+    def start(
+        self,
+        *,
+        wait_timeout_s: float = 5.0,
+        start_sampler: bool = True,
+    ) -> Tuple[Tuple[int, int], Optional[ROI], Optional[float]]:
+        """Start WGC capture, wait for the first clean frame, locate initial game ROI, then optionally start FPS sampler."""
         import win32gui as gui
         from windows_capture import WindowsCapture
         from rdp_center.core.wuying import client_crop
@@ -440,11 +447,18 @@ class WuyingFrameCapture:
         else:
             self._video_size = (first_frame.shape[1], first_frame.shape[0])
 
+        if start_sampler:
+            self.start_sampling()
+        return self._video_size, roi, conf
+
+    def start_sampling(self) -> None:
+        """Start the fixed-FPS sampler thread (call after SessionWriter is wired so frame_idx starts at 0)."""
+        if self._sampler_thread is not None and self._sampler_thread.is_alive():
+            return
         self._sampler_thread = threading.Thread(
             target=self._sample_loop, name="wuying-fps-sampler", daemon=True
         )
         self._sampler_thread.start()
-        return self._video_size, roi, conf
 
     def _emit_window_state(self, available: bool, reason: str) -> None:
         if available == self._window_available:
