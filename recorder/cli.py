@@ -207,6 +207,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         steps_path, html_path = build_session_digest(session_dir)
         print(f"已生成任务线摘要: {steps_path}")
         print(f"已生成可视化时间轴: {html_path}")
+    print(f"校验输出合标命令: python -m learning_center.recorder.cli validate \"{session_dir}\"")
     return 0
 
 

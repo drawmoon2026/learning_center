@@ -11,6 +11,8 @@
 
 ## 快速使用（在 HAF 工作区根目录执行）
 
+- **一键启动（推荐）**：直接双击 [start_record.bat](start_record.bat)，按提示输入任务标签即可开录（界面自带热键、产物目录与合标校验命令提示）。
+
 ```powershell
 # 1. 列出宿主机当前可见的无影云客户端窗口
 python -m learning_center.recorder.cli list-windows
